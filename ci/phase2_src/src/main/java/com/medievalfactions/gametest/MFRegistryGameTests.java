@@ -324,7 +324,7 @@ public final class MFRegistryGameTests {
                 MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
         helper.assertTrue(world.addCitizen(butcher, MFGameCatalog.RaceFamily.HUMANS),
                 "Could not register butcher");
-        helper.assertTrue(world.addSettlementStock(settlement.id(), "minecraft:raw_beef", 1L)
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "minecraft:beef", 1L)
                         && world.addSettlementStock(settlement.id(), "minecraft:coal", 1L),
                 "Could not stock butcher recipe inputs");
         advanced.advanceToDay(world, factions, 3L);
@@ -332,7 +332,7 @@ public final class MFRegistryGameTests {
                 .orElseThrow(() -> new AssertionError("Butcher could not start at a smoker"));
         helper.assertTrue(butcherOrder.recipeId().equals("smoke_beef")
                         && world.settlement(settlement.id()).orElseThrow().inventory()
-                                .getOrDefault("minecraft:raw_beef", 0L) == 0L,
+                                .getOrDefault("minecraft:beef", 0L) == 0L,
                 "Butcher recipe did not reserve its real ingredients at the smoker");
         world.advanceOneDay();
         advanced.advanceToDay(world, factions, 4L);
@@ -1393,20 +1393,25 @@ public final class MFRegistryGameTests {
         resident.bindCitizen(farmer.id());
         resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add planter resident to GameTest world");
-        for (int i = 0; i < 10; i++) resident.tick();
-        helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT),
-                "Farmer did not plant wheat on the empty farmland");
-        helper.assertTrue(level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
-                "Newly planted wheat must start at age zero");
-        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
-                        .getOrDefault("minecraft:wheat_seeds", 0L) == 0L,
-                "Planting did not consume exactly one settlement seed");
-        for (int i = 0; i < 20; i++) resident.tick();
-        helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
-                        && world.settlement(settlement.id()).orElseThrow().inventory()
-                        .getOrDefault("minecraft:wheat_seeds", 0L) == 0L,
-                "Repeated resident ticks duplicated or removed the planted crop");
-        helper.succeed();
+        // Let the GameTest server tick the entity normally. Calling Entity.tick()
+        // directly bypasses parts of the real level lifecycle and can make this
+        // integration test pass/fail differently from actual gameplay.
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT),
+                    "Farmer did not plant wheat on the empty farmland");
+            helper.assertTrue(level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                    "Newly planted wheat must start at age zero");
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                            .getOrDefault("minecraft:wheat_seeds", 0L) == 0L,
+                    "Planting did not consume exactly one settlement seed");
+            helper.runAfterDelay(30, () -> {
+                helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
+                                && world.settlement(settlement.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:wheat_seeds", 0L) == 0L,
+                        "Repeated resident ticks duplicated or removed the planted crop");
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(template = "empty", timeoutTicks = 20)
