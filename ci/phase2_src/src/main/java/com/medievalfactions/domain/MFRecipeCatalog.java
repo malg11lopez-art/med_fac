@@ -44,7 +44,7 @@ public final class MFRecipeCatalog {
         add(recipes, new Recipe("shape_stone_stairs", Profession.MASON,
                 Map.of("minecraft:stone_bricks", 6L), Map.of("minecraft:stone_brick_stairs", 4L), 1, 35L));
         add(recipes, new Recipe("smoke_beef", Profession.BUTCHER,
-                Map.of("minecraft:raw_beef", 1L, "minecraft:coal", 1L), Map.of("minecraft:cooked_beef", 1L), 1, 30L));
+                Map.of("minecraft:beef", 1L, "minecraft:coal", 1L), Map.of("minecraft:cooked_beef", 1L), 1, 30L));
         add(recipes, new Recipe("craft_leather_horse_armor", Profession.LEATHERWORKER,
                 Map.of("minecraft:leather", 7L), Map.of("minecraft:leather_horse_armor", 1L), 2, 65L));
         add(recipes, new Recipe("weave_white_carpet", Profession.TAILOR,
