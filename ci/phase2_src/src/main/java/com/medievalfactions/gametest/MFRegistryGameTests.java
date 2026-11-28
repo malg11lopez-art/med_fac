@@ -1365,8 +1365,16 @@ public final class MFRegistryGameTests {
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
                 "Could not save planter work schedule");
         advanced.advanceToDay(world, factions, 0L);
-        advanced.advanceToDay(world, factions, 1L);
+        // Other GameTests share the server SavedData and may already have advanced
+        // the global day. Re-run the idempotent population planner for this test's
+        // own farmer instead of relying on a global day transition occurring here.
+        advanced.planNpcPopulation(world, world.simulatedDays());
         advanced.updateScheduledNpcPlans(world, 0);
+        helper.assertTrue(advanced.record("npc_directives", farmer.id(),
+                        MFAdvancedSystems.NpcDirective.class)
+                        .map(directive -> directive.intent() == MFAdvancedSystems.NpcIntent.WORK
+                                || directive.intent() == MFAdvancedSystems.NpcIntent.CONTINUE_WORK).orElse(false),
+                "Daily simulation did not authorize the planter to work");
         helper.assertTrue(advanced.record("citizen_plans", farmer.id(),
                         MFCitizenSimulation.CitizenPlan.class)
                         .map(plan -> plan.activity() == MFCitizenSimulation.Activity.WORK
