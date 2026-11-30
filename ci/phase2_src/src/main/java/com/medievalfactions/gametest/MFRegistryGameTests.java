@@ -1137,6 +1137,18 @@ public final class MFRegistryGameTests {
                         && world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
                 "Rejected dispatch changed settlement stock or treasury");
 
+        var sellerWithInvalidStock = world.settlement(seller.id()).orElseThrow()
+                .withInventory(Map.of("minecraft:iron_ingot", 12L, "medieval_factions:missing_item", 1L));
+        helper.assertTrue(world.replaceSettlement(sellerWithInvalidStock),
+                "Could not prepare unknown-item validation case");
+        helper.assertTrue(advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "medieval_factions:missing_item", 1L, 10L, route, 0, 0, 9L).isEmpty(),
+                "Physical caravan accepted an item id absent from the runtime registry");
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().inventory()
+                        .getOrDefault("medieval_factions:missing_item", 0L) == 1L
+                        && world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
+                "Unknown-item rejection changed goods or buyer escrow");
+
         var crossDimensionRoute = List.of(
                 new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
                 new MFAdventureSystems.RoutePoint("minecraft:the_nether", 24, 64, 0));
