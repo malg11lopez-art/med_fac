@@ -885,6 +885,31 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseCompanionKeepsEntityIdentityAndMountedProgression(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID ownerId = UUID.randomUUID();
+        UUID horseEntityId = UUID.randomUUID();
+        var horse = advanced.registerCompanion(horseEntityId, ownerId,
+                        MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60)
+                .orElseThrow(() -> new AssertionError("Could not register horse companion"));
+        helper.assertTrue(horse.id().equals(horseEntityId) && horse.ownerId().equals(ownerId)
+                        && horse.species() == MFAdvancedSystems.CompanionSpecies.HORSE,
+                "Horse companion did not retain the real entity identity, owner or species");
+        helper.assertTrue(advanced.registerCompanion(horseEntityId, UUID.randomUUID(),
+                        MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isEmpty(),
+                "A second companion registration overwrote an existing entity identity");
+
+        advanced.advanceCompanionUpkeep(Set.of(horseEntityId));
+        var mounted = advanced.record("companions", horseEntityId, MFAdvancedSystems.Companion.class)
+                .orElseThrow(() -> new AssertionError("Mounted horse companion disappeared from its ledger"));
+        helper.assertTrue(mounted.experience() > horse.experience(),
+                "Mounted horse did not gain progression experience during upkeep");
+        helper.assertTrue(mounted.ownerId().equals(ownerId) && mounted.alive(),
+                "Mounted upkeep changed horse ownership or life state");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void physicalCaravanEscrowsGoodsAndTreasuryExactlyOnce(GameTestHelper helper) {
         MFWorldSavedData world = new MFWorldSavedData();
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
