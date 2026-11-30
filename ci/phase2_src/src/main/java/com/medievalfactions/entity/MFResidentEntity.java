@@ -39,6 +39,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private long lastProfessionWorkTick = -1L;
     private BlockPos autonomousWorkTarget;
     private long lastAutonomousWorkSearchTick = -1L;
+    private long autonomousWorkSearchNotBeforeTick = -1L;
 
     public MFResidentEntity(EntityType<? extends MFResidentEntity> type, Level level) { super(type, level); }
 
@@ -255,6 +256,12 @@ public final class MFResidentEntity extends MFAnimatedMob {
             return origin;
         }
         long now = level.getGameTime();
+        // Spread the first bounded scan across a deterministic 0..90 tick window.
+        // Without this phase offset, every newly spawned resident scans on the same tick.
+        if (autonomousWorkSearchNotBeforeTick < 0L) {
+            autonomousWorkSearchNotBeforeTick = now + Math.floorMod(citizen.id().hashCode(), 10) * 10L;
+        }
+        if (now < autonomousWorkSearchNotBeforeTick) return origin;
         boolean refresh = autonomousWorkTarget == null || !level.hasChunkAt(autonomousWorkTarget)
                 || lastAutonomousWorkSearchTick < 0L || now < lastAutonomousWorkSearchTick
                 || now - lastAutonomousWorkSearchTick >= 100L;
