@@ -992,6 +992,28 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void bossEncounterAdvancesAndPersistsDeterministicTurns(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID encounterId = UUID.randomUUID();
+        var boss = MFAdventureSystems.createBoss(encounterId, "ashen_warden", 3, 0x4D46424FL);
+        helper.assertTrue(advanced.storeSimulationRecord("boss_encounters", encounterId,
+                        boss, MFAdventureSystems.BossEncounter.class),
+                "Could not persist boss encounter");
+        var firstTurn = advanced.advanceBossEncounter(encounterId, 12)
+                .orElseThrow(() -> new AssertionError("Active boss encounter did not advance"));
+        helper.assertTrue(firstTurn.encounter().turn() == 1
+                        && firstTurn.encounter().mechanicsResolved() == 1
+                        && firstTurn.action() != null && !firstTurn.telegraph().isBlank(),
+                "Boss turn did not resolve its deterministic action and telegraph");
+        helper.assertTrue(advanced.record("boss_encounters", encounterId, MFAdventureSystems.BossEncounter.class)
+                        .map(firstTurn.encounter()::equals).orElse(false),
+                "Resolved boss turn was not saved to the encounter ledger");
+        helper.assertTrue(advanced.advanceBossEncounter(UUID.randomUUID(), 12).isEmpty(),
+                "Unknown boss encounter id was accepted");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void dragonGenomesRequireLiveOwnedDragonEntities(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID ownerId = UUID.randomUUID();
