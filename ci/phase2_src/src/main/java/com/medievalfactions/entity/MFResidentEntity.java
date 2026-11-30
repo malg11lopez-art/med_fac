@@ -273,9 +273,16 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 return null;
             }
         }
+        // PathfinderMob may settle with its feet in the support block's voxel (notably
+        // farmland's 15/16 height). Prefer the clear interaction cell above a solid support.
+        BlockPos actionPosition = currentPosition;
+        if (!level.getBlockState(currentPosition).isAir()) {
+            BlockPos above = currentPosition.above();
+            if (level.hasChunkAt(above) && level.getBlockState(above).isAir()) actionPosition = above;
+        }
         var waypoint = new MFCitizenSimulation.Waypoint(
                 level.dimension().location().toString(),
-                currentPosition.getX(), currentPosition.getY(), currentPosition.getZ());
+                actionPosition.getX(), actionPosition.getY(), actionPosition.getZ());
         return new MFCitizenSimulation.CitizenPlan(citizen.id(), intent, activity, waypoint,
                 directive.priority(), directive.reason());
     }
