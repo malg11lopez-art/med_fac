@@ -73,31 +73,49 @@ public final class MFRegistryGameTests {
     /** Dashboard packet constructors enforce page and payload bounds before network dispatch. */
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void managementPacketsRejectInvalidPagesAndOversizedSnapshots(GameTestHelper helper) {
-        var firstPage = new com.medievalfactions.network.MFManagementRequestPayload(0);
+        var firstPage = new com.medievalfactions.network.MFManagementRequestPayload(0, 1);
         var lastPage = new com.medievalfactions.network.MFManagementRequestPayload(
-                com.medievalfactions.network.MFManagementRequestPayload.PAGE_COUNT - 1);
-        helper.assertTrue(firstPage.page() == 0 && lastPage.page() == 7,
-                "Management request must accept both boundary pages");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(-1)),
+                com.medievalfactions.network.MFManagementRequestPayload.PAGE_COUNT - 1, 2);
+        helper.assertTrue(firstPage.page() == 0 && firstPage.requestId() == 1
+                        && lastPage.page() == 7 && lastPage.requestId() == 2,
+                "Management request must accept valid boundary pages and request ids");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(-1, 3)),
                 "Management request accepted a negative page");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(8)),
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(8, 4)),
                 "Management request accepted a page outside the dashboard");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(0, 0)),
+                "Management request accepted a non-positive request id");
 
-        var normalized = new com.medievalfactions.network.MFManagementSnapshotPayload(0, null, null);
+        var normalized = new com.medievalfactions.network.MFManagementSnapshotPayload(0, 1, null, null);
         helper.assertTrue(normalized.title().equals("MEDIEVAL FACTIONS") && normalized.body().isEmpty(),
                 "Management snapshot did not normalize nullable text");
         helper.assertTrue(!rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        7, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS),
+                        7, 2, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS),
                         "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS))),
                 "Management snapshot rejected payloads exactly at the documented limits");
         helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        0, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS + 1), "")),
+                        0, 3, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS + 1), "")),
                 "Management snapshot accepted an oversized title");
         helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        0, "Valid", "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS + 1))),
+                        0, 4, "Valid", "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS + 1))),
                 "Management snapshot accepted an oversized body");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(8, "Valid", "")),
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(8, 5, "Valid", "")),
                 "Management snapshot accepted an invalid page");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(0, 0, "Valid", "")),
+                "Management snapshot accepted a non-positive request id");
+
+        helper.assertTrue(com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 3, 41, 3, 41),
+                "Current management response was not accepted");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 3, 42, 3, 41),
+                "Delayed response from an earlier request was accepted on the same page");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        false, 3, 41, 3, 41),
+                "Response was accepted after the request was no longer pending");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 4, 41, 3, 41),
+                "Response for a different page was accepted");
         helper.succeed();
     }
 
