@@ -32,8 +32,8 @@ public final class MFManagementClientState {
     }
 
     public static void accept(MFManagementSnapshotPayload snapshot) {
-        if (snapshot == null || !pending || snapshot.page() != page
-                || snapshot.requestId() != pendingRequestId) return;
+        if (snapshot == null || !com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                pending, page, pendingRequestId, snapshot.page(), snapshot.requestId())) return;
         title = snapshot.title();
         body = snapshot.body();
         pending = false;
