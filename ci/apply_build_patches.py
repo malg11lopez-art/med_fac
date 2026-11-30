@@ -200,9 +200,9 @@ test_text = test_source.read_text(encoding="utf-8")
 test_text = test_text.replace('template = "minecraft:empty"', 'template = "empty"')
 test_source.write_text(test_text, encoding="utf-8")
 
-# Write a minimal 1x1x1 all-air structure template (NBT DataVersion 3955).
-# This avoids depending on a vanilla "empty" structure that is not shipped
-# in the NeoForge 1.21.1 GameTest data.
+# Write a 16x8x16 all-air test arena (NBT DataVersion 3955).
+# The larger bounds keep resident entities and their work blocks inside the
+# GameTest's ticking/cleanup area instead of spawning them outside a 1x1 template.
 import gzip
 import struct
 
