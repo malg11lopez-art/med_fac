@@ -788,7 +788,10 @@ public final class MFAdvancedSavedData extends SavedData {
         if (world == null || sellerId == null || buyerId == null || sellerId.equals(buyerId) || itemId == null
                 || !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
                 || quantity < 1 || escrowCopper < 0 || route == null || route.size() < 2 || route.size() > 4096
-                || escortStrength < 0 || escortStrength > 100 || routeRisk < 0 || routeRisk > 100) return Optional.empty();
+                || escortStrength < 0 || escortStrength > 100 || routeRisk < 0 || routeRisk > 100
+                || count("physical_convoys") >= MAX_RECORDS_PER_BUCKET) return Optional.empty();
+        ResourceLocation itemKey = ResourceLocation.tryParse(itemId);
+        if (itemKey == null || BuiltInRegistries.ITEM.getOptional(itemKey).isEmpty()) return Optional.empty();
         MFSettlementState seller = world.settlement(sellerId).orElse(null);
         MFSettlementState buyer = world.settlement(buyerId).orElse(null);
         if (seller == null || buyer == null || seller.inventory().getOrDefault(itemId, 0L) < quantity
