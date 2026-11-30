@@ -11,12 +11,16 @@ public final class MFManagementClientState {
     private static String title = "MEDIEVAL FACTIONS";
     private static String body = "Conecta a un mundo para cargar los datos de gestión.";
     private static boolean pending;
+    private static int nextRequestId;
+    private static int pendingRequestId;
 
     private MFManagementClientState() {}
 
     public static void request(int requestedPage) {
         int safePage = Math.max(0, Math.min(MFManagementRequestPayload.PAGE_COUNT - 1, requestedPage));
         page = safePage;
+        pendingRequestId = nextRequestId == Integer.MAX_VALUE ? 1 : nextRequestId + 1;
+        nextRequestId = pendingRequestId;
         pending = true;
         body = "Consultando el estado del mundo en el servidor...";
         if (Minecraft.getInstance().getConnection() == null || Minecraft.getInstance().player == null) {
@@ -24,11 +28,12 @@ public final class MFManagementClientState {
             body = "No hay conexión con un servidor. Entra en un mundo para consultar la gestión.";
             return;
         }
-        PacketDistributor.sendToServer(new MFManagementRequestPayload(safePage));
+        PacketDistributor.sendToServer(new MFManagementRequestPayload(safePage, pendingRequestId));
     }
 
     public static void accept(MFManagementSnapshotPayload snapshot) {
-        if (snapshot == null || snapshot.page() != page) return;
+        if (snapshot == null || !pending || snapshot.page() != page
+                || snapshot.requestId() != pendingRequestId) return;
         title = snapshot.title();
         body = snapshot.body();
         pending = false;
