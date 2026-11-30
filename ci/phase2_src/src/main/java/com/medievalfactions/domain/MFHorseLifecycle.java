@@ -38,7 +38,7 @@ public final class MFHorseLifecycle {
     }
 
     public record HorsePregnancy(UUID id, UUID foalId, UUID ownerId, UUID mareId, UUID stallionId,
-                                 HorseGenome foalGenome, long conceptionDay, long dueDay,
+                                 HorseGenome foalGenome, Sex foalSex, long conceptionDay, long dueDay,
                                  PregnancyStatus status) {
         public HorsePregnancy {
             Objects.requireNonNull(id);
@@ -47,32 +47,34 @@ public final class MFHorseLifecycle {
             Objects.requireNonNull(mareId);
             Objects.requireNonNull(stallionId);
             Objects.requireNonNull(foalGenome);
+            Objects.requireNonNull(foalSex);
             Objects.requireNonNull(status);
             if (mareId.equals(stallionId) || conceptionDay < 0L || dueDay <= conceptionDay)
                 throw new IllegalArgumentException("Invalid horse pregnancy");
         }
         public HorsePregnancy markBorn() {
             if (status != PregnancyStatus.PREGNANT) throw new IllegalStateException("Horse pregnancy already resolved");
-            return new HorsePregnancy(id, foalId, ownerId, mareId, stallionId, foalGenome,
+            return new HorsePregnancy(id, foalId, ownerId, mareId, stallionId, foalGenome, foalSex,
                     conceptionDay, dueDay, PregnancyStatus.BORN);
         }
     }
 
     public record HorseFoal(UUID id, UUID ownerId, UUID mareId, UUID stallionId,
-                            HorseGenome genome, long birthDay, int ageDays) {
+                            HorseGenome genome, Sex sex, long birthDay, int ageDays) {
         public HorseFoal {
             Objects.requireNonNull(id);
             Objects.requireNonNull(ownerId);
             Objects.requireNonNull(mareId);
             Objects.requireNonNull(stallionId);
             Objects.requireNonNull(genome);
+            Objects.requireNonNull(sex);
             if (mareId.equals(stallionId) || birthDay < 0L || ageDays < 0 || ageDays > 3650)
                 throw new IllegalArgumentException("Invalid horse foal");
         }
         public boolean mature() { return ageDays >= 30; }
         public HorseFoal advanceDay() {
             return ageDays >= 3650 ? this : new HorseFoal(id, ownerId, mareId, stallionId, genome,
-                    birthDay, ageDays + 1);
+                    sex, birthDay, ageDays + 1);
         }
     }
 
@@ -96,15 +98,16 @@ public final class MFHorseLifecycle {
                 inherit(mareProfile.genome().stamina(), stallionProfile.genome().stamina(), random),
                 inherit(mareProfile.genome().health(), stallionProfile.genome().health(), random),
                 inherit(mareProfile.genome().temperament(), stallionProfile.genome().temperament(), random));
+        Sex foalSex = random.nextBoolean() ? Sex.MARE : Sex.STALLION;
         return Optional.of(new HorsePregnancy(UUID.randomUUID(), UUID.randomUUID(), mare.ownerId(),
-                mare.id(), stallion.id(), child, day, dueDay, PregnancyStatus.PREGNANT));
+                mare.id(), stallion.id(), child, foalSex, day, dueDay, PregnancyStatus.PREGNANT));
     }
 
     public static Optional<HorseFoal> giveBirth(HorsePregnancy pregnancy, long day) {
         if (pregnancy == null || pregnancy.status() != PregnancyStatus.PREGNANT || day < pregnancy.dueDay())
             return Optional.empty();
         return Optional.of(new HorseFoal(pregnancy.foalId(), pregnancy.ownerId(), pregnancy.mareId(),
-                pregnancy.stallionId(), pregnancy.foalGenome(), day, 0));
+                pregnancy.stallionId(), pregnancy.foalGenome(), pregnancy.foalSex(), day, 0));
     }
 
     private static boolean validParent(Companion companion, HorseProfile profile, Sex expectedSex) {
