@@ -81,7 +81,7 @@ jobs:
           git -C "$SNAPSHOT_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C "$SNAPSHOT_DIR" add -A
           git -C "$SNAPSHOT_DIR" commit -m "build: export patched source snapshot for phase implementation"
-          git -C "$SNAPSHOT_DIR" push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/work/phase2-source-snapshot
+          git -C "$SNAPSHOT_DIR" push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/work/phase2-source-snapshot-${GITHUB_SHA}"
 
       - name: Upload patched source snapshot for QA
         uses: actions/upload-artifact@v4
