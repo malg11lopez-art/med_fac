@@ -1124,6 +1124,44 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void tacticalBattleOrdersPersistDamageAndTurnOwnership(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID attackerFaction = UUID.randomUUID();
+        UUID defenderFaction = UUID.randomUUID();
+        UUID attackerId = UUID.randomUUID();
+        UUID defenderId = UUID.randomUUID();
+        UUID battleId = UUID.randomUUID();
+        var attacker = new MFTacticalWarfare.Unit(attackerId, attackerFaction, 0, 0,
+                30, 30, 0, 10, 2, 80, 80, 2, MFTacticalWarfare.Stance.READY, false);
+        var defender = new MFTacticalWarfare.Unit(defenderId, defenderFaction, 1, 0,
+                30, 30, 0, 6, 1, 70, 70, 2, MFTacticalWarfare.Stance.READY, false);
+        var battle = new MFTacticalWarfare.Battle(battleId, attackerFaction, defenderFaction,
+                attackerFaction, 1, List.of(attacker, defender),
+                MFTacticalWarfare.BattleStatus.ACTIVE, null);
+        helper.assertTrue(advanced.storeSimulationRecord("tactical_battles", battleId,
+                        battle, MFTacticalWarfare.Battle.class),
+                "Could not persist tactical battle");
+        var result = advanced.applyTacticalOrder(battleId, new MFTacticalWarfare.Order(
+                        attackerId, MFTacticalWarfare.Action.ATTACK, defenderId, 0, 0))
+                .orElseThrow(() -> new AssertionError("Valid tactical attack order was rejected"));
+        helper.assertTrue(result.damage() == 10
+                        && result.battle().units().stream().filter(unit -> unit.id().equals(defenderId))
+                                .findFirst().orElseThrow().health() == 20,
+                "Tactical attack did not apply the expected damage");
+        helper.assertTrue(advanced.record("tactical_battles", battleId, MFTacticalWarfare.Battle.class)
+                        .map(result.battle()::equals).orElse(false),
+                "Tactical attack result was not persisted");
+        var nextTurn = advanced.endTacticalTurn(battleId)
+                .orElseThrow(() -> new AssertionError("Tactical turn did not advance"));
+        helper.assertTrue(nextTurn.activeFaction().equals(defenderFaction) && nextTurn.turn() == 2,
+                "Tactical turn did not transfer control to the opposing faction");
+        helper.assertTrue(nextTurn.units().stream().filter(unit -> unit.id().equals(defenderId))
+                        .findFirst().orElseThrow().actionPoints() == 2,
+                "Next faction's active unit did not receive its turn action points");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void siegeRequiresDeclaredWarAndRejectsDuplicateActiveSiege(GameTestHelper helper) {
         MFWorldSavedData world = new MFWorldSavedData();
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
