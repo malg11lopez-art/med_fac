@@ -4,7 +4,7 @@ import com.medievalfactions.MedievalFactions;
 import com.medievalfactions.data.MFAdvancedSavedData;
 import com.medievalfactions.data.MFWorldSavedData;
 import com.medievalfactions.domain.MFHorseLifecycle;
-import com.medievalfactions.entity.MFAnimatedMob;
+import com.medievalfactions.entity.MFHorseEntity;
 import com.medievalfactions.registry.MFEntities;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
@@ -68,7 +68,7 @@ public final class MFHorseCommands {
         UUID horseId = parseUuid(player, horseIdText);
         if (horseId == null) return 0;
         Entity entity = player.serverLevel().getEntity(horseId);
-        if (!(entity instanceof MFAnimatedMob mount) || !player.getUUID().equals(mount.getMountOwner())) {
+        if (!(entity instanceof MFHorseEntity mount) || !player.getUUID().equals(mount.getMountOwner())) {
             player.sendSystemMessage(Component.literal("El caballo debe existir y pertenecer a tu jugador."));
             return 0;
         }
@@ -81,6 +81,7 @@ public final class MFHorseCommands {
         var genome = new MFHorseLifecycle.HorseGenome(speed, jump, stamina, health, temperament);
         boolean saved = MFAdvancedSavedData.get(player.getServer()).registerHorseProfile(
                 horseId, player.getUUID(), sex, genome);
+        if (saved) mount.applyGenome(genome);
         player.sendSystemMessage(Component.literal(saved
                 ? "Perfil genético del caballo guardado: " + horseId
                 : "No se pudo guardar el perfil: comprueba que la montura esté registrada y no tenga ya perfil."));
@@ -117,6 +118,8 @@ public final class MFHorseCommands {
         var horse = MFEntities.HORSE.get().create(level);
         if (horse == null) return 0;
         horse.setMountOwner(player.getUUID());
+        horse.applyGenome(foal.genome());
+        horse.setHealth(horse.getMaxHealth());
         horse.setPersistenceRequired();
         horse.moveTo(player.getX() + 1.5D, player.getY(), player.getZ(), player.getYRot(), 0.0F);
         if (!level.addFreshEntity(horse)) {
@@ -125,7 +128,8 @@ public final class MFHorseCommands {
             return 0;
         }
         var claimed = data.claimHorseFoal(foalId, player.getUUID(), horse.getUUID(),
-                Math.max(1, (int) horse.getMaxHealth()), 60);
+                Math.max(1, (int) horse.getMaxHealth()),
+                Math.max(30, Math.min(100, 30 + foal.genome().stamina() * 7 / 10)));
         if (claimed.isEmpty()) {
             horse.discard();
             player.sendSystemMessage(Component.literal("No se pudo completar el vínculo persistente del potro."));
