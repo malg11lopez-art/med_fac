@@ -191,6 +191,14 @@ public final class MFRegistryGameTests {
                         new MFCitizenSimulation.Waypoint("minecraft:overworld", 12, 64, -8)),
                 new MFCitizenSimulation.ScheduleEntry(1080, MFCitizenSimulation.Activity.SLEEP,
                         new MFCitizenSimulation.Waypoint("minecraft:overworld", 2, 64, 3))));
+        helper.assertTrue(!advanced.storeSimulationRecord("citizen_schedules", UUID.randomUUID(), schedule,
+                        MFCitizenSimulation.CitizenSchedule.class),
+                "A citizen schedule was accepted under a key belonging to another resident");
+        helper.assertTrue(advanced.count("citizen_schedules") == 0,
+                "Rejected schedule identity unexpectedly changed persistent records");
+        helper.assertTrue(!advanced.storeSimulationRecord("unknown_bucket", citizenId, schedule,
+                        MFCitizenSimulation.CitizenSchedule.class),
+                "Unknown advanced-data bucket was accepted");
         helper.assertTrue(advanced.storeSimulationRecord("citizen_schedules", citizenId, schedule,
                         MFCitizenSimulation.CitizenSchedule.class),
                 "Could not store representative advanced record");
@@ -199,6 +207,10 @@ public final class MFRegistryGameTests {
         helper.assertTrue(loadedAdvanced.record("citizen_schedules", citizenId,
                         MFCitizenSimulation.CitizenSchedule.class).map(schedule::equals).orElse(false),
                 "Nested advanced record was lost or changed during real NBT/JSON round-trip");
+        helper.assertTrue(loadedAdvanced.removeSimulationRecord("citizen_schedules", citizenId),
+                "A persisted citizen schedule could not be removed by its stable key");
+        helper.assertTrue(!loadedAdvanced.removeSimulationRecord("citizen_schedules", citizenId),
+                "Removing the same citizen schedule twice reported a phantom record");
 
         // Old unversioned files are treated as schema zero and remain readable.
         helper.assertTrue(MFFactionSavedData.load(new CompoundTag(), registries).allFactions().isEmpty(),
