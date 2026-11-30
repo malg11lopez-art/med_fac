@@ -273,6 +273,52 @@ public final class MFRegistryGameTests {
     }
 
 
+    /** Escrowed recipe inputs are refunded exactly once when an unstarted job is cancelled. */
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void cancellingUnstartedProductionRefundsInputsExactlyOnce(GameTestHelper helper) {
+        UUID factionId = UUID.randomUUID();
+        MFWorldSavedData world = new MFWorldSavedData();
+        var settlement = world.createSettlement(factionId, "Refund Test Town")
+                .orElseThrow(() -> new AssertionError("Could not create refund test settlement"));
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "minecraft:oak_log", 2L),
+                "Could not stock the refund test settlement");
+        MFCitizenState worker = MFCitizenState.create(factionId, settlement.id(), "Refund Carpenter",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.CARPENTER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(worker, MFGameCatalog.RaceFamily.HUMANS),
+                "Could not register refund test carpenter");
+
+        var order = world.startWorkOrder(settlement.id(), worker.id(), "cut_planks")
+                .orElseThrow(() -> new AssertionError("Could not start refund test production order"));
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:oak_log", 0L) == 1L,
+                "Starting the job did not escrow exactly one oak log");
+        helper.assertTrue(world.cancelUnstartedWorkOrder(order.id()),
+                "Unstarted production order could not be cancelled");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:oak_log", 0L) == 2L,
+                "Cancelling the job did not refund its reserved input");
+        helper.assertTrue(!world.cancelUnstartedWorkOrder(order.id()),
+                "Cancelling the same production order twice was not rejected");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:oak_log", 0L) == 2L,
+                "Repeated cancellation duplicated refunded materials");
+
+        var completedOrder = world.startWorkOrder(settlement.id(), worker.id(), "cut_planks")
+                .orElseThrow(() -> new AssertionError("Could not restart production after cancellation"));
+        world.advanceOneDay();
+        helper.assertTrue(!world.cancelUnstartedWorkOrder(completedOrder.id()),
+                "A production order that has progressed was incorrectly refundable");
+        helper.assertTrue(world.workOrders(settlement.id()).stream()
+                        .anyMatch(value -> value.id().equals(completedOrder.id())
+                                && value.status() == MFWorkOrderState.Status.COMPLETED),
+                "Restarted production did not complete after one simulation day");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:oak_planks", 0L) == 4L,
+                "Restarted production did not credit its output exactly once");
+        helper.succeed();
+    }
+
     /** Residents must reach a compatible physical station before their recipe inputs are reserved. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void autonomousResidentsRequirePhysicalWorkstations(GameTestHelper helper) {
