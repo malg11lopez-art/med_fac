@@ -1452,6 +1452,11 @@ public final class MFAdvancedSavedData extends SavedData {
         }
     }
 
+    /** Advances family pregnancies for one authoritative simulated day; repeated calls are idempotent. */
+    public synchronized void advanceFamilyPregnancies(MFWorldSavedData world, MFFactionSavedData factions, long day) {
+        if (day >= 0L) advancePregnancies(world, factions, day);
+    }
+
     private void advancePregnancies(MFWorldSavedData world, MFFactionSavedData factions, long day) {
         MFPopulationIndex index = populationIndex(world, world == null ? List.of() : world.citizens(null));
         for (Pregnancy pregnancy : records("pregnancies", Pregnancy.class)) {
