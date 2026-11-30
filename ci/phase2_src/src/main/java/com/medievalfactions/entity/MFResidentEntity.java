@@ -108,8 +108,19 @@ public final class MFResidentEntity extends MFAnimatedMob {
         var data = MFAdvancedSavedData.get(serverLevel.getServer());
         MFWorldSavedData worldData = MFWorldSavedData.get(serverLevel.getServer());
         MFCitizenState citizen = worldData.citizen(citizenId).orElse(null);
+        if (citizen == null || citizen.status() != com.medievalfactions.domain.MFGameCatalog.CitizenStatus.ACTIVE) {
+            getNavigation().stop(); lastNavigationTarget = null; setActionTrigger(null); return;
+        }
         var plan = data.record("citizen_plans", citizenId, MFCitizenSimulation.CitizenPlan.class).orElse(null);
-        if (plan == null || citizen == null || citizen.status() != com.medievalfactions.domain.MFGameCatalog.CitizenStatus.ACTIVE) {
+        // A schedule is optional: daily AI directives must still drive visible residents.
+        // Use the resident's current loaded position as a local work/need anchor instead
+        // of leaving spawned citizens idle until an operator authors a timetable.
+        if (plan == null) {
+            var directive = data.record("npc_directives", citizenId,
+                    com.medievalfactions.domain.MFAdvancedSystems.NpcDirective.class).orElse(null);
+            plan = autonomousPlan(citizen, directive, serverLevel, blockPosition());
+        }
+        if (plan == null) {
             getNavigation().stop(); lastNavigationTarget = null; setActionTrigger(null); return;
         }
         if (plan.activity() == MFCitizenSimulation.Activity.SOCIALIZE) {
@@ -225,6 +236,48 @@ public final class MFResidentEntity extends MFAnimatedMob {
             getNavigation().moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, speed);
             lastNavigationTarget = target;
         }
+    }
+
+    /**
+     * Resolves a safe local action from the persistent daily AI directive when no authored
+     * timetable exists. Destinations stay in the resident's current dimension/chunk.
+     */
+    private static MFCitizenSimulation.CitizenPlan autonomousPlan(
+            MFCitizenState citizen,
+            com.medievalfactions.domain.MFAdvancedSystems.NpcDirective directive,
+            ServerLevel level, BlockPos currentPosition) {
+        if (citizen == null || directive == null || level == null || currentPosition == null
+                || !citizen.id().equals(directive.citizenId()) || !level.hasChunkAt(currentPosition)) return null;
+        MFCitizenSimulation.Activity activity;
+        MFCitizenSimulation.Directive intent;
+        switch (directive.intent()) {
+            case WORK, CONTINUE_WORK -> {
+                activity = MFCitizenSimulation.Activity.WORK;
+                intent = MFCitizenSimulation.Directive.WORK;
+            }
+            case SEEK_FOOD -> {
+                activity = MFCitizenSimulation.Activity.EAT;
+                intent = MFCitizenSimulation.Directive.SEEK_FOOD;
+            }
+            case DEFEND -> {
+                activity = MFCitizenSimulation.Activity.GUARD;
+                intent = MFCitizenSimulation.Directive.GUARD;
+            }
+            case REST, SEEK_MEDIC -> {
+                // Do not pretend to heal without a physical clinic/doctor interaction.
+                activity = MFCitizenSimulation.Activity.REST;
+                intent = MFCitizenSimulation.Directive.REST;
+            }
+            default -> {
+                // Shelter, flee and hauling require a real destination/route; never invent one.
+                return null;
+            }
+        }
+        var waypoint = new MFCitizenSimulation.Waypoint(
+                level.dimension().location().toString(),
+                currentPosition.getX(), currentPosition.getY(), currentPosition.getZ());
+        return new MFCitizenSimulation.CitizenPlan(citizen.id(), intent, activity, waypoint,
+                directive.priority(), directive.reason());
     }
 
     /**
