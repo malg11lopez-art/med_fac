@@ -885,6 +885,29 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void populationIndexScalesToLargeSettlementSnapshots(GameTestHelper helper) {
+        UUID factionId = UUID.randomUUID();
+        UUID settlementId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        java.util.List<MFCitizenState> population = new java.util.ArrayList<>(1_000);
+        for (int i = 0; i < 1_000; i++) {
+            population.add(MFCitizenState.create(factionId, settlementId, "Indexed Resident " + i,
+                    MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER,
+                    0L, 20, adultAge));
+        }
+        var index = com.medievalfactions.domain.MFPopulationIndex.build(population, java.util.List.of(), java.util.List.of());
+        helper.assertTrue(index.activeCountAt(settlementId) == 1_000L,
+                "Population index returned an incorrect active settlement count");
+        helper.assertTrue(index.citizen(population.get(777).id()).isPresent()
+                        && index.isActive(population.get(777).id()),
+                "Population index failed direct lookup for a large settlement");
+        helper.assertTrue(!index.isWorking(population.get(777).id())
+                        && !index.isTravelling(population.get(777).id()),
+                "Empty work-order or journey snapshots produced false assignments");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void dragonGenomesRequireLiveOwnedDragonEntities(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID ownerId = UUID.randomUUID();
