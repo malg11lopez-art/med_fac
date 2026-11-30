@@ -902,17 +902,23 @@ public final class MFRegistryGameTests {
                         .withSecurityAndInfrastructure(80, 60)),
                 "Could not secure navigation test settlement");
 
-        MFCitizenState farmer;
+        MFCitizenState candidate;
         do {
-            farmer = MFCitizenState.create(faction.id(), settlement.id(), "Travelling Farmer",
+            candidate = MFCitizenState.create(faction.id(), settlement.id(), "Travelling Farmer",
                     MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
                     MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
-        } while (Math.floorMod(farmer.id().hashCode(), 10) != 0);
+        } while (Math.floorMod(candidate.id().hashCode(), 10) != 0);
+        final MFCitizenState farmer = candidate;
         helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()),
                 "Could not register navigation test farmer");
 
         BlockPos origin = helper.absolutePos(new BlockPos(2, 3, 2));
         BlockPos crop = helper.absolutePos(new BlockPos(7, 3, 2));
+        for (int x = origin.getX(); x < crop.getX(); x++) {
+            helper.assertTrue(level.setBlock(new BlockPos(x, origin.getY() - 1, origin.getZ()),
+                            Blocks.DIRT.defaultBlockState(), 3),
+                    "Could not place navigation path floor at x=" + x);
+        }
         helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
                 "Could not place distant farmland");
         helper.assertTrue(level.setBlock(crop,
