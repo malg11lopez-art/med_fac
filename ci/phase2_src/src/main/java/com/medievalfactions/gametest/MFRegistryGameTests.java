@@ -1023,6 +1023,56 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void clinicTreatmentConsumesRealMedicineExactlyOnce(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Clinic Transaction Test", UUID.randomUUID(),
+                        MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create clinic test faction"));
+        var settlement = world.createSettlement(faction.id(), "Healing Quarter")
+                .orElseThrow(() -> new AssertionError("Could not create clinic test settlement"));
+        var stocked = settlement.withInventory(Map.of("medieval_factions:healing_potion", 1L));
+        helper.assertTrue(world.replaceSettlement(stocked), "Could not stock clinic medicine");
+
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Village Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20, adultAge);
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Injured Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20, adultAge)
+                .withHealthAndHunger(40, 20);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace())
+                        && world.addCitizen(patient, faction.primaryRace()),
+                "Could not register clinic doctor and patient");
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 50, 0, MFFamilyCare.MedicalStatus.OPEN, 0L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(),
+                        medicalCase, MFFamilyCare.MedicalCase.class),
+                "Could not persist clinic medical case");
+        helper.assertTrue(advanced.registerClinic(world, settlement.id(), 1, 1),
+                "Clinic registration failed despite an active doctor and real medicine stock");
+
+        var treatment = advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 1L)
+                .orElseThrow(() -> new AssertionError("Valid clinic treatment was rejected"));
+        helper.assertTrue(treatment.medicalCase().lastTreatmentDay() == 1L
+                        && treatment.clinic().medicineStock() == 0,
+                "Clinic treatment did not persist its day and consume one medicine unit");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("medieval_factions:healing_potion", 0L) == 0L,
+                "Clinic treatment did not consume the real settlement medicine");
+        helper.assertTrue(world.citizen(patient.id()).orElseThrow().health() == 42,
+                "Clinic treatment did not apply the expected health restoration");
+        helper.assertTrue(advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 1L).isEmpty(),
+                "Repeated same-day treatment was allowed");
+        helper.assertTrue(world.citizen(patient.id()).orElseThrow().health() == 42
+                        && world.settlement(settlement.id()).orElseThrow().inventory()
+                                .getOrDefault("medieval_factions:healing_potion", 0L) == 0L,
+                "Rejected repeated treatment changed patient health or medicine stock");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void marriageRequiresAndPersistsMutualConsent(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID factionId = UUID.randomUUID();
