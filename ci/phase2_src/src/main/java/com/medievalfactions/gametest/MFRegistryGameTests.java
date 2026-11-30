@@ -951,11 +951,11 @@ public final class MFRegistryGameTests {
                         MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isEmpty(),
                 "A second companion registration overwrote an existing entity identity");
 
-        advanced.advanceCompanionUpkeep(Set.of(horseEntityId));
+        advanced.advanceCompanionUpkeep(java.util.Set.of(horseEntityId));
         var mounted = advanced.record("companions", horseEntityId, MFAdvancedSystems.Companion.class)
                 .orElseThrow(() -> new AssertionError("Mounted horse companion disappeared from its ledger"));
-        helper.assertTrue(mounted.experience() > horse.experience(),
-                "Mounted horse did not gain progression experience during upkeep");
+        helper.assertTrue(mounted.stamina() < horse.stamina(),
+                "Mounted horse upkeep did not consume stamina");
         helper.assertTrue(mounted.ownerId().equals(ownerId) && mounted.alive(),
                 "Mounted upkeep changed horse ownership or life state");
         helper.succeed();
