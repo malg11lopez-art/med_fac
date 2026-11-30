@@ -884,6 +884,66 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 240)
+    public static void unscheduledResidentNavigatesToNearbyPhysicalWorksite(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Worksite Navigation Test", UUID.randomUUID(),
+                        MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create navigation test faction"));
+        var settlement = world.createSettlement(faction.id(), "Distant Fields")
+                .orElseThrow(() -> new AssertionError("Could not create navigation test settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 20L),
+                "Could not provide navigation test food");
+        helper.assertTrue(world.replaceSettlement(world.settlement(settlement.id()).orElseThrow()
+                        .withSecurityAndInfrastructure(80, 60)),
+                "Could not secure navigation test settlement");
+
+        MFCitizenState farmer;
+        do {
+            farmer = MFCitizenState.create(faction.id(), settlement.id(), "Travelling Farmer",
+                    MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                    MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        } while (Math.floorMod(farmer.id().hashCode(), 10) != 0);
+        helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()),
+                "Could not register navigation test farmer");
+
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos crop = helper.absolutePos(new BlockPos(7, 3, 2));
+        helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
+                "Could not place distant farmland");
+        helper.assertTrue(level.setBlock(crop,
+                        Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
+                "Could not place distant mature wheat");
+        advanced.planNpcPopulation(world, world.simulatedDays());
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct travelling farmer");
+        if (resident == null) return;
+        resident.bindCitizen(farmer.id());
+        resident.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not spawn travelling farmer");
+
+        helper.runAfterDelay(180, () -> {
+            helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
+                            && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                    "Unscheduled resident failed to navigate to and harvest the nearby worksite; ticks="
+                            + resident.tickCount + ", alive=" + resident.isAlive()
+                            + ", position=" + resident.blockPosition()
+                            + ", targetDistance=" + resident.distanceToSqr(crop.getX() + 0.5D,
+                                    crop.getY(), crop.getZ() + 0.5D)
+                            + ", directive=" + advanced.record("npc_directives", farmer.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing"));
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                            .getOrDefault("minecraft:wheat", 0L) == 1L,
+                    "Distant harvest was not committed to settlement stock");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void populationIndexScalesToLargeSettlementSnapshots(GameTestHelper helper) {
         UUID factionId = UUID.randomUUID();
