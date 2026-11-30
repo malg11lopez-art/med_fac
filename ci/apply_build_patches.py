@@ -107,6 +107,19 @@ server_network_target.parent.mkdir(parents=True, exist_ok=True)
 server_network_target.write_text(server_network_overlay.read_text(encoding="utf-8"), encoding="utf-8")
 print("Applied serverbound and clientbound payload registration overlay")
 
+# Compile and execute the reviewed phase2 GameTests against the actual source archive.
+# The phase2 source snapshot is the canonical home for incremental runtime regression tests.
+phase2_gametest_overlay = (
+    Path(__file__).resolve().parent
+    / "phase2_src/src/main/java/com/medievalfactions/gametest/MFRegistryGameTests.java"
+)
+gametest_target = root / "gametest/MFRegistryGameTests.java"
+if not phase2_gametest_overlay.is_file():
+    raise SystemExit("Missing phase2 NeoForge GameTest source overlay")
+gametest_target.parent.mkdir(parents=True, exist_ok=True)
+gametest_target.write_text(phase2_gametest_overlay.read_text(encoding="utf-8"), encoding="utf-8")
+print("Applied phase2 NeoForge GameTest regression suite overlay")
+
 # Add the operator-only preview command for all 75 registered SoundEvents.
 overlay_sound = Path(__file__).resolve().parent / "overlays/MFSoundPreview.java"
 preview_target = root / "registry/MFSoundPreview.java"
