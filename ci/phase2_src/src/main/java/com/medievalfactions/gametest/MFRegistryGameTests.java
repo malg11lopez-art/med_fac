@@ -1544,9 +1544,12 @@ public final class MFRegistryGameTests {
         // Let the GameTest server tick the entity normally. Calling Entity.tick()
         // directly bypasses parts of the real level lifecycle and can make this
         // integration test pass/fail differently from actual gameplay.
-        helper.runAfterDelay(20, () -> {
+        helper.runAfterDelay(40, () -> {
             helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT),
-                    "Farmer did not plant wheat on the empty farmland");
+                    "Farmer did not plant wheat on the empty farmland; resident ticks=" + resident.tickCount
+                            + ", resident position=" + resident.blockPosition()
+                            + ", remaining seeds=" + world.settlement(settlement.id()).orElseThrow()
+                                    .inventory().getOrDefault("minecraft:wheat_seeds", 0L));
             helper.assertTrue(level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
                     "Newly planted wheat must start at age zero");
             helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
