@@ -1227,7 +1227,7 @@ public final class MFRegistryGameTests {
                 .orElseThrow(() -> new AssertionError("Foal was not created at the due day"));
         helper.assertTrue(advanced.count("horse_foals") == 1
                         && foal.birthDay() == 130L && foal.ageDays() == 0
-                        && foal.genome().equals(pregnancy.foalGenome()),
+                        && foal.genome().equals(pregnancy.foalGenome()) && foal.sex() == pregnancy.foalSex(),
                 "Foal birth was duplicated or did not preserve inherited genetics");
         helper.assertTrue(advanced.record("horse_pregnancies", pregnancy.id(),
                         MFHorseLifecycle.HorsePregnancy.class)
@@ -1236,7 +1236,7 @@ public final class MFRegistryGameTests {
 
         var interrupted = new MFHorseLifecycle.HorsePregnancy(pregnancy.id(), pregnancy.foalId(),
                 pregnancy.ownerId(), pregnancy.mareId(), pregnancy.stallionId(), pregnancy.foalGenome(),
-                pregnancy.conceptionDay(), pregnancy.dueDay(), MFHorseLifecycle.PregnancyStatus.PREGNANT);
+                pregnancy.foalSex(), pregnancy.conceptionDay(), pregnancy.dueDay(), MFHorseLifecycle.PregnancyStatus.PREGNANT);
         helper.assertTrue(advanced.storeSimulationRecord("horse_pregnancies", interrupted.id(),
                         interrupted, MFHorseLifecycle.HorsePregnancy.class),
                 "Could not simulate an interrupted birth save");
