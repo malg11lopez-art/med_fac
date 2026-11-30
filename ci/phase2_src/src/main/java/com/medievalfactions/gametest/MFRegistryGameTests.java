@@ -1185,6 +1185,58 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseBreedingInheritsTraitsAndBirthsFoalOnce(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID ownerId = UUID.randomUUID();
+        UUID otherOwnerId = UUID.randomUUID();
+        UUID mareId = UUID.randomUUID();
+        UUID stallionId = UUID.randomUUID();
+        helper.assertTrue(advanced.registerCompanion(mareId, ownerId,
+                        MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isPresent()
+                        && advanced.registerCompanion(stallionId, ownerId,
+                                MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isPresent(),
+                "Could not register horse breeding parents");
+        var mareGenome = new MFHorseLifecycle.HorseGenome(82, 64, 78, 76, 52);
+        var stallionGenome = new MFHorseLifecycle.HorseGenome(68, 86, 70, 88, 61);
+        helper.assertTrue(advanced.registerHorseProfile(mareId, ownerId, MFHorseLifecycle.Sex.MARE, mareGenome)
+                        && advanced.registerHorseProfile(stallionId, ownerId, MFHorseLifecycle.Sex.STALLION, stallionGenome),
+                "Could not register owner-bound horse breeding profiles");
+        helper.assertTrue(!advanced.registerHorseProfile(mareId, otherOwnerId,
+                        MFHorseLifecycle.Sex.MARE, mareGenome),
+                "Another player was allowed to register a horse profile");
+
+        helper.assertTrue(advanced.breedHorses(otherOwnerId, mareId, stallionId, 100L, 77L).isEmpty(),
+                "A different owner was allowed to breed these horses");
+        var pregnancy = advanced.breedHorses(ownerId, mareId, stallionId, 100L, 77L)
+                .orElseThrow(() -> new AssertionError("Valid same-owner mare/stallion pair was rejected"));
+        helper.assertTrue(pregnancy.status() == MFHorseLifecycle.PregnancyStatus.PREGNANT
+                        && pregnancy.dueDay() == 130L,
+                "Horse pregnancy did not receive its expected gestation period");
+        helper.assertTrue(advanced.breedHorses(ownerId, mareId, stallionId, 101L, 78L).isEmpty(),
+                "Mare was allowed to start a second pregnancy before the first resolved");
+        helper.assertTrue(advanced.record("horse_profiles", mareId, MFHorseLifecycle.HorseProfile.class)
+                        .map(profile -> profile.lastBredDay() == 100L).orElse(false),
+                "Mare breeding cooldown was not persisted");
+
+        advanced.advanceHorsePregnancies(129L);
+        helper.assertTrue(advanced.count("horse_foals") == 0,
+                "Foal was created before the gestation due day");
+        advanced.advanceHorsePregnancies(130L);
+        advanced.advanceHorsePregnancies(131L);
+        var foal = advanced.record("horse_foals", pregnancy.foalId(), MFHorseLifecycle.HorseFoal.class)
+                .orElseThrow(() -> new AssertionError("Foal was not created at the due day"));
+        helper.assertTrue(advanced.count("horse_foals") == 1
+                        && foal.birthDay() == 130L && foal.ageDays() == 0
+                        && foal.genome().equals(pregnancy.foalGenome()),
+                "Foal birth was duplicated or did not preserve inherited genetics");
+        helper.assertTrue(advanced.record("horse_pregnancies", pregnancy.id(),
+                        MFHorseLifecycle.HorsePregnancy.class)
+                        .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
+                "Pregnancy was not marked born after foal persistence");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void horseCompanionKeepsEntityIdentityAndMountedProgression(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID ownerId = UUID.randomUUID();
