@@ -885,6 +885,56 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void physicalCaravanEscrowsGoodsAndTreasuryExactlyOnce(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        var seller = world.createSettlement(factionId, "Caravan Seller")
+                .orElseThrow(() -> new AssertionError("Could not create caravan seller"));
+        var buyer = world.createSettlement(factionId, "Caravan Buyer")
+                .orElseThrow(() -> new AssertionError("Could not create caravan buyer"));
+        seller = seller.withInventory(Map.of("minecraft:iron_ingot", 20L));
+        buyer = buyer.withTreasury(1_000L);
+        helper.assertTrue(world.replaceSettlement(seller), "Could not stock caravan seller");
+        helper.assertTrue(world.replaceSettlement(buyer), "Could not fund caravan buyer");
+
+        var route = List.of(
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 24, 64, 0));
+        var convoy = advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                "minecraft:iron_ingot", 8L, 400L, route, 20, 0, 0x4D464341L)
+                .orElseThrow(() -> new AssertionError("Valid physical caravan was not dispatched"));
+
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:iron_ingot", 0L) == 12L,
+                "Caravan goods were not reserved exactly once at dispatch");
+        helper.assertTrue(world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
+                "Buyer escrow was not reserved exactly once at dispatch");
+        helper.assertTrue(convoy.status() == MFAdventureSystems.ConvoyStatus.TRAVELLING
+                        && convoy.remainingQuantity() == 8L,
+                "Dispatched physical caravan has an invalid initial state");
+
+        helper.assertTrue(advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "minecraft:iron_ingot", 13L, 100L, route, 20, 0, 7L).isEmpty(),
+                "Caravan dispatch accepted more goods than the seller owns");
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:iron_ingot", 0L) == 12L
+                        && world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
+                "Rejected dispatch changed settlement stock or treasury");
+
+        var crossDimensionRoute = List.of(
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
+                new MFAdventureSystems.RoutePoint("minecraft:the_nether", 24, 64, 0));
+        helper.assertTrue(advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "minecraft:iron_ingot", 1L, 10L, crossDimensionRoute, 0, 0, 8L).isEmpty(),
+                "Physical caravan accepted a route crossing dimensions without a transfer system");
+        helper.assertTrue(advanced.record("physical_convoys", convoy.id(), MFAdventureSystems.PhysicalConvoy.class)
+                        .map(saved -> saved.equals(convoy)).orElse(false),
+                "Persisted convoy record differs from the dispatched transaction");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentMealConsumesFoodAndImprovesNeedsAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
         var factions = MFFactionSavedData.get(server);
