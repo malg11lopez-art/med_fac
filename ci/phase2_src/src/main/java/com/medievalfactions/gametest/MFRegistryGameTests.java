@@ -1245,6 +1245,25 @@ public final class MFRegistryGameTests {
                         && advanced.record("horse_pregnancies", pregnancy.id(), MFHorseLifecycle.HorsePregnancy.class)
                                 .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
                 "Interrupted birth recovery duplicated the foal or left pregnancy active");
+
+        var matureFoal = new MFHorseLifecycle.HorseFoal(foal.id(), foal.ownerId(), foal.mareId(),
+                foal.stallionId(), foal.genome(), foal.sex(), foal.birthDay(), 30);
+        helper.assertTrue(advanced.storeSimulationRecord("horse_foals", matureFoal.id(),
+                        matureFoal, MFHorseLifecycle.HorseFoal.class),
+                "Could not mature foal for entity claim test");
+        helper.assertTrue(advanced.claimHorseFoal(matureFoal.id(), otherOwnerId,
+                        UUID.randomUUID(), 24, 60).isEmpty(),
+                "A different player was allowed to claim this foal");
+        UUID horseEntityId = UUID.randomUUID();
+        var claimedHorse = advanced.claimHorseFoal(matureFoal.id(), ownerId, horseEntityId, 24, 60)
+                .orElseThrow(() -> new AssertionError("Owner could not bind mature foal to horse entity"));
+        helper.assertTrue(claimedHorse.id().equals(horseEntityId)
+                        && claimedHorse.species() == MFAdvancedSystems.CompanionSpecies.HORSE
+                        && advanced.record("horse_profiles", horseEntityId, MFHorseLifecycle.HorseProfile.class)
+                                .map(profile -> profile.sex() == foal.sex() && profile.genome().equals(foal.genome()))
+                                .orElse(false)
+                        && advanced.record("horse_foals", matureFoal.id(), MFHorseLifecycle.HorseFoal.class).isEmpty(),
+                "Claimed horse entity did not retain foal genetics or consume the foal record");
         helper.succeed();
     }
 
