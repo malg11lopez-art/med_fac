@@ -1118,7 +1118,7 @@ public final class MFRegistryGameTests {
         advanced.advanceFamilyPregnancies(world, factions, dueDay);
         var savedPregnancy = advanced.record("pregnancies", pregnancy.id(), MFAdvancedSystems.Pregnancy.class)
                 .orElseThrow(() -> new AssertionError("Pregnancy record disappeared"));
-        var lineage = advanced.records("lineage", MFAdvancedSystems.Lineage.class);
+        var lineage = advanced.records("lineage", MFAdvancedSavedData.Lineage.class);
         helper.assertTrue(savedPregnancy.status() == MFAdvancedSystems.PregnancyStatus.COMPLETED
                         && lineage.size() == 1,
                 "Pregnancy did not complete with exactly one lineage record");
