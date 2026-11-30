@@ -215,7 +215,7 @@ def nbt_named(tag_type: int, name: str, payload: bytes) -> bytes:
 
 nbt = bytearray([10]) + nbt_string("")  # root compound
 nbt += nbt_named(3, "DataVersion", struct.pack(">i", 3955))
-nbt += nbt_named(9, "size", bytes([3]) + struct.pack(">i", 3) + struct.pack(">iii", 1, 1, 1))
+nbt += nbt_named(9, "size", bytes([3]) + struct.pack(">i", 3) + struct.pack(">iii", 16, 8, 16))
 palette_compound = nbt_named(8, "Name", nbt_string("minecraft:air")) + bytes([0])
 nbt += nbt_named(9, "palette", bytes([10]) + struct.pack(">i", 1) + palette_compound)
 nbt += nbt_named(9, "blocks", bytes([10]) + struct.pack(">i", 0))
