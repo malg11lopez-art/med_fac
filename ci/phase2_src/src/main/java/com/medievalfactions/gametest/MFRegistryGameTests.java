@@ -1326,6 +1326,47 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void physicalCaravanDeliversCargoAndSettlesEscrowExactlyOnce(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFFactionSavedData factions = new MFFactionSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        var seller = world.createSettlement(factionId, "Caravan Origin")
+                .orElseThrow(() -> new AssertionError("Could not create caravan origin"));
+        var buyer = world.createSettlement(factionId, "Caravan Destination")
+                .orElseThrow(() -> new AssertionError("Could not create caravan destination"));
+        helper.assertTrue(world.replaceSettlement(seller.withInventory(Map.of("minecraft:iron_ingot", 10L)))
+                        && world.replaceSettlement(buyer.withTreasury(500L)),
+                "Could not prepare caravan trade ledgers");
+        var route = List.of(
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 12, 64, 0));
+        var convoy = advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "minecraft:iron_ingot", 6L, 300L, route, 20, 0, 0x4D464445L)
+                .orElseThrow(() -> new AssertionError("Could not dispatch delivery test convoy"));
+
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        var settled = advanced.record("physical_convoys", convoy.id(), MFAdventureSystems.PhysicalConvoy.class)
+                .orElseThrow(() -> new AssertionError("Convoy record disappeared after arrival"));
+        helper.assertTrue(settled.status() == MFAdventureSystems.ConvoyStatus.SETTLED,
+                "Arrived convoy did not enter the settled state");
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().treasuryCopper() == 300L,
+                "Seller did not receive the exact escrow payout");
+        helper.assertTrue(world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 200L
+                        && world.settlement(buyer.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:iron_ingot", 0L) == 6L,
+                "Buyer did not receive cargo and retain the correctly debited treasury");
+
+        advanced.advanceToDay(world, factions, 2L);
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().treasuryCopper() == 300L
+                        && world.settlement(buyer.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:iron_ingot", 0L) == 6L,
+                "A later simulation day duplicated the caravan payout or cargo delivery");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void physicalCaravanEscrowsGoodsAndTreasuryExactlyOnce(GameTestHelper helper) {
         MFWorldSavedData world = new MFWorldSavedData();
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
