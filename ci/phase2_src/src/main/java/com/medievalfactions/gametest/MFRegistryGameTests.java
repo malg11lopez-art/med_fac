@@ -1233,6 +1233,18 @@ public final class MFRegistryGameTests {
                         MFHorseLifecycle.HorsePregnancy.class)
                         .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
                 "Pregnancy was not marked born after foal persistence");
+
+        var interrupted = new MFHorseLifecycle.HorsePregnancy(pregnancy.id(), pregnancy.foalId(),
+                pregnancy.ownerId(), pregnancy.mareId(), pregnancy.stallionId(), pregnancy.foalGenome(),
+                pregnancy.conceptionDay(), pregnancy.dueDay(), MFHorseLifecycle.PregnancyStatus.PREGNANT);
+        helper.assertTrue(advanced.storeSimulationRecord("horse_pregnancies", interrupted.id(),
+                        interrupted, MFHorseLifecycle.HorsePregnancy.class),
+                "Could not simulate an interrupted birth save");
+        advanced.advanceHorsePregnancies(131L);
+        helper.assertTrue(advanced.count("horse_foals") == 1
+                        && advanced.record("horse_pregnancies", pregnancy.id(), MFHorseLifecycle.HorsePregnancy.class)
+                                .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
+                "Interrupted birth recovery duplicated the foal or left pregnancy active");
         helper.succeed();
     }
 
