@@ -460,9 +460,12 @@ public final class MFAdvancedSavedData extends SavedData {
             if (pregnancy.status() != com.medievalfactions.domain.MFHorseLifecycle.PregnancyStatus.PREGNANT
                     || day < pregnancy.dueDay() || count("horse_foals") >= MAX_RECORDS_PER_BUCKET) continue;
             var foal = com.medievalfactions.domain.MFHorseLifecycle.giveBirth(pregnancy, day);
-            if (foal.isEmpty() || record("horse_foals", foal.get().id(),
-                    com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class).isPresent()) continue;
-            put("horse_foals", foal.get().id(), foal.get());
+            if (foal.isEmpty()) continue;
+            // Recover safely if a save was interrupted after the foal record but before pregnancy completion.
+            if (record("horse_foals", foal.get().id(),
+                    com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class).isEmpty()) {
+                put("horse_foals", foal.get().id(), foal.get());
+            }
             put("horse_pregnancies", pregnancy.id(), pregnancy.markBorn());
         }
     }
