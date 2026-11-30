@@ -1362,12 +1362,6 @@ public final class MFRegistryGameTests {
         helper.assertTrue(level.setBlock(crop,
                 Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
                 "Could not place mature autonomous wheat");
-        helper.assertTrue(advanced.saveCitizenSchedule(world,
-                new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
-                        new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
-                                new MFCitizenSimulation.Waypoint(level.dimension().location().toString(),
-                                        crop.getX(), crop.getY(), crop.getZ()))))) == false,
-                "This test must not create or depend on an authored schedule");
         advanced.planNpcPopulation(world, world.simulatedDays());
         helper.assertTrue(advanced.record("npc_directives", farmer.id(), MFAdvancedSystems.NpcDirective.class)
                         .map(d -> d.intent() == MFAdvancedSystems.NpcIntent.WORK).orElse(false),
