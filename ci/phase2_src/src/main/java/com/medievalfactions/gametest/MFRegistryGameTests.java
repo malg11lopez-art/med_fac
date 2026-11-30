@@ -8,6 +8,7 @@ import com.medievalfactions.domain.MFCitizenSimulation;
 import com.medievalfactions.domain.MFWorkstationRules;
 import com.medievalfactions.domain.MFRecipeCatalog;
 import com.medievalfactions.domain.MFAdvancedSystems;
+import com.medievalfactions.domain.MFHorseLifecycle;
 import com.medievalfactions.domain.MFAdventureSystems;
 import com.medievalfactions.domain.MFCityPlanner;
 import com.medievalfactions.domain.MFDragonLifecycle;
@@ -1131,7 +1132,7 @@ public final class MFRegistryGameTests {
                 "Newborn identity or parent lineage was not inherited correctly");
 
         advanced.advanceFamilyPregnancies(world, factions, dueDay);
-        helper.assertTrue(advanced.records("lineage", MFAdvancedSystems.Lineage.class).size() == 1
+        helper.assertTrue(advanced.records("lineage", MFAdvancedSavedData.Lineage.class).size() == 1
                         && advanced.records("persons", MFAdvancedSystems.Person.class).size() == 3,
                 "Repeated pregnancy advancement duplicated the newborn or lineage");
         helper.succeed();
