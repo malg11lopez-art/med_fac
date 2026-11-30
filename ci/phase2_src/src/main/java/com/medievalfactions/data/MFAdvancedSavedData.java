@@ -454,7 +454,7 @@ public final class MFAdvancedSavedData extends SavedData {
     }
 
     /** Birth is idempotent: a pregnancy is marked BORN only after its foal record has been stored. */
-    private synchronized void advanceHorsePregnancies(long day) {
+    public synchronized void advanceHorsePregnancies(long day) {
         for (var pregnancy : records("horse_pregnancies",
                 com.medievalfactions.domain.MFHorseLifecycle.HorsePregnancy.class)) {
             if (pregnancy.status() != com.medievalfactions.domain.MFHorseLifecycle.PregnancyStatus.PREGNANT
@@ -1192,9 +1192,9 @@ public final class MFAdvancedSavedData extends SavedData {
             advanceSieges(world);
             advanceLoans(world);
             advanceCompanionDailyNeeds();
-            advanceHorsePregnancies(day);
             advanceExpeditions(world);
             advanceSimulationRecords(world, day);
+            advanceHorsePregnancies(day);
             syncNpcFamilyRecords(world);
             advancePregnancies(world, factions, day);
             planNpcPopulation(world, day);
