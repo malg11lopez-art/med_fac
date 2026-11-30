@@ -82,7 +82,8 @@ public final class MFHorseLifecycle {
         if (day < 0L || !validParent(mare, mareProfile, Sex.MARE)
                 || !validParent(stallion, stallionProfile, Sex.STALLION)
                 || !mare.ownerId().equals(stallion.ownerId()) || mare.id().equals(stallion.id())
-                || (mareProfile.lastBredDay() >= 0L && day - mareProfile.lastBredDay() < 90L))
+                || (mareProfile.lastBredDay() >= 0L && day - mareProfile.lastBredDay() < 90L)
+                || (stallionProfile.lastBredDay() >= 0L && day - stallionProfile.lastBredDay() < 90L))
             return Optional.empty();
         long dueDay;
         try { dueDay = Math.addExact(day, 30L); }
@@ -103,7 +104,7 @@ public final class MFHorseLifecycle {
         if (pregnancy == null || pregnancy.status() != PregnancyStatus.PREGNANT || day < pregnancy.dueDay())
             return Optional.empty();
         return Optional.of(new HorseFoal(pregnancy.foalId(), pregnancy.ownerId(), pregnancy.mareId(),
-                pregnancy.stallionId(), pregnancy.foalGenome(), pregnancy.dueDay(), 0));
+                pregnancy.stallionId(), pregnancy.foalGenome(), day, 0));
     }
 
     private static boolean validParent(Companion companion, HorseProfile profile, Sex expectedSex) {
