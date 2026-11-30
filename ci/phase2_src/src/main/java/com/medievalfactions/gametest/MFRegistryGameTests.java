@@ -1185,6 +1185,21 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseBreedingCommandsAreRegisteredUnderManagementRoot(GameTestHelper helper) {
+        var dispatcher = helper.getLevel().getServer().getCommands().getDispatcher();
+        var root = dispatcher.getRoot().getChild("mf");
+        helper.assertTrue(root != null, "Main mod command root is missing");
+        if (root == null) return;
+        var horse = root.getChild("horse");
+        helper.assertTrue(horse != null, "Horse command was not merged into the existing /mf command tree");
+        if (horse == null) return;
+        helper.assertTrue(horse.getChild("profile") != null && horse.getChild("breed") != null
+                        && horse.getChild("foal") != null && horse.getChild("list") != null,
+                "Horse profile, breeding, foal-claim or list subcommand is missing");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void horseGenomeChangesRealMountMovementAndHealth(GameTestHelper helper) {
         var horse = MFEntities.HORSE.get().create(helper.getLevel());
         helper.assertTrue(horse != null, "Could not create horse entity for genome application");
