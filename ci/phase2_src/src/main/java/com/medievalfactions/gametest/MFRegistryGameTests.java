@@ -1095,6 +1095,49 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyPregnancyCreatesOnePersistedChildAndLineage(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFFactionSavedData factions = new MFFactionSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        var mother = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE, adultAge, 100, "López");
+        var father = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE, adultAge, 100, "García");
+        helper.assertTrue(advanced.registerPerson(mother) && advanced.registerPerson(father),
+                "Could not register family parents");
+        var relationship = advanced.createRelationship(mother.id(), father.id(), 85, true, true, 0L)
+                .orElseThrow(() -> new AssertionError("Mutually consenting adult relationship was rejected"));
+        var pregnancy = advanced.conceive(relationship.id(), 0L, 0, 0x4D464641L)
+                .orElseThrow(() -> new AssertionError("Valid family pregnancy was rejected"));
+        long dueDay = pregnancy.conceptionDay() + pregnancy.gestationDays();
+
+        advanced.advanceFamilyPregnancies(world, factions, dueDay);
+        var savedPregnancy = advanced.record("pregnancies", pregnancy.id(), MFAdvancedSystems.Pregnancy.class)
+                .orElseThrow(() -> new AssertionError("Pregnancy record disappeared"));
+        var lineage = advanced.records("lineage", MFAdvancedSystems.Lineage.class);
+        helper.assertTrue(savedPregnancy.status() == MFAdvancedSystems.PregnancyStatus.COMPLETED
+                        && lineage.size() == 1,
+                "Pregnancy did not complete with exactly one lineage record");
+        var child = advanced.record("persons", lineage.get(0).personId(), MFAdvancedSystems.Person.class)
+                .orElseThrow(() -> new AssertionError("Newborn person was not persisted"));
+        helper.assertTrue(lineage.get(0).motherId().equals(mother.id())
+                        && lineage.get(0).fatherId().equals(father.id())
+                        && child.familyName().equals("López")
+                        && child.ageDays() == 0L,
+                "Newborn identity or parent lineage was not inherited correctly");
+
+        advanced.advanceFamilyPregnancies(world, factions, dueDay);
+        helper.assertTrue(advanced.records("lineage", MFAdvancedSystems.Lineage.class).size() == 1
+                        && advanced.records("persons", MFAdvancedSystems.Person.class).size() == 3,
+                "Repeated pregnancy advancement duplicated the newborn or lineage");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void marriageRequiresAndPersistsMutualConsent(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID factionId = UUID.randomUUID();
