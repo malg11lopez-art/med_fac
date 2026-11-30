@@ -278,7 +278,10 @@ public final class MFResidentEntity extends MFAnimatedMob {
         BlockPos actionPosition = currentPosition;
         if (!level.getBlockState(currentPosition).isAir()) {
             BlockPos above = currentPosition.above();
-            if (level.hasChunkAt(above) && level.getBlockState(above).isAir()) actionPosition = above;
+            if (level.hasChunkAt(above)) {
+                var aboveState = level.getBlockState(above);
+                if (aboveState.isAir() || aboveState.getBlock() instanceof CropBlock) actionPosition = above;
+            }
         }
         var waypoint = new MFCitizenSimulation.Waypoint(
                 level.dimension().location().toString(),
