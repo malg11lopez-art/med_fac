@@ -1540,6 +1540,49 @@ public final class MFRegistryGameTests {
                 "Clock production must belong to the jeweler");
         helper.succeed();
     }
+    /** Resource credits enforce profession and item allowlists without partial inventory or XP updates. */
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void residentResourceCreditsRejectInvalidTransactionsAtomically(GameTestHelper helper) {
+        UUID factionId = UUID.randomUUID();
+        MFWorldSavedData world = new MFWorldSavedData();
+        var settlement = world.createSettlement(factionId, "Resource Transaction Test")
+                .orElseThrow(() -> new AssertionError("Could not create resource transaction settlement"));
+        MFCitizenState miner = MFCitizenState.create(factionId, settlement.id(), "Transaction Miner",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.MINER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState carpenter = MFCitizenState.create(factionId, settlement.id(), "Transaction Carpenter",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.CARPENTER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(miner, MFGameCatalog.RaceFamily.HUMANS),
+                "Could not register transaction miner");
+        helper.assertTrue(world.addCitizen(carpenter, MFGameCatalog.RaceFamily.HUMANS),
+                "Could not register transaction carpenter");
+
+        helper.assertTrue(world.creditResidentResource(settlement.id(), miner.id(),
+                        "minecraft:raw_iron", 1L, 8L),
+                "Eligible miner could not credit one raw iron and profession XP");
+        helper.assertTrue(!world.creditResidentResource(settlement.id(), miner.id(),
+                        "minecraft:oak_log", 1L, 8L),
+                "Miner was allowed to credit a lumberjack-only resource");
+        helper.assertTrue(!world.creditResidentResource(settlement.id(), carpenter.id(),
+                        "minecraft:raw_iron", 1L, 8L),
+                "A non-miner was allowed to credit mined ore");
+        helper.assertTrue(!world.creditResidentResource(settlement.id(), miner.id(),
+                        "minecraft:diamond_sword", 1L, 8L),
+                "Unapproved resource item was accepted");
+
+        var stock = world.settlement(settlement.id()).orElseThrow().inventory();
+        helper.assertTrue(stock.getOrDefault("minecraft:raw_iron", 0L) == 1L
+                        && stock.getOrDefault("minecraft:oak_log", 0L) == 0L
+                        && stock.getOrDefault("minecraft:diamond_sword", 0L) == 0L,
+                "Rejected resource credits changed settlement inventory");
+        helper.assertTrue(world.citizen(miner.id()).map(c -> c.professionXp() == 8L).orElse(false),
+                "Rejected resource credits changed the miner's profession XP");
+        helper.assertTrue(world.citizen(carpenter.id()).map(c -> c.professionXp() == 0L).orElse(false),
+                "Rejected resource credits awarded XP to an incompatible profession");
+        helper.succeed();
+    }
+
     private static boolean rejectsPayload(Runnable constructor) {
         try {
             constructor.run();
