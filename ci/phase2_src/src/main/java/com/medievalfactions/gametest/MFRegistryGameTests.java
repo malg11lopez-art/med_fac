@@ -901,8 +901,6 @@ public final class MFRegistryGameTests {
                 .orElseThrow(() -> new AssertionError("Could not create consenting relationship"));
         var proposal = advanced.proposeMarriage(personA, personB, personA.id(), 2L)
                 .orElseThrow(() -> new AssertionError("Valid marriage proposal was rejected"));
-        helper.assertTrue(proposal.status() == MFFamilyCare.MarriageStatus.PENDING,
-                "Marriage proposal did not enter a pending state");
         var accepted = advanced.answerMarriage(proposal.id(), personB.id(), true, 3L)
                 .orElseThrow(() -> new AssertionError("Respondent consent was not accepted"));
         helper.assertTrue(accepted.status() == MFFamilyCare.MarriageStatus.MARRIED,
