@@ -885,6 +885,58 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void marriageRequiresAndPersistsMutualConsent(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        var personA = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE, adultAge, 95, "Consent");
+        var personB = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE, adultAge, 90, "Consent");
+        helper.assertTrue(advanced.registerPerson(personA) && advanced.registerPerson(personB),
+                "Could not register adult family records");
+        var relationship = advanced.createRelationship(personA.id(), personB.id(), 85, true, true, 1L)
+                .orElseThrow(() -> new AssertionError("Could not create consenting relationship"));
+        var proposal = advanced.proposeMarriage(personA, personB, personA.id(), 2L)
+                .orElseThrow(() -> new AssertionError("Valid marriage proposal was rejected"));
+        var accepted = advanced.answerMarriage(proposal.id(), personB.id(), true, 3L)
+                .orElseThrow(() -> new AssertionError("Respondent consent was not accepted"));
+        helper.assertTrue(accepted.status() == MFFamilyCare.MarriageStatus.MARRIED,
+                "Marriage was not finalized after both parties consented");
+        helper.assertTrue(advanced.record("relationships", relationship.id(), MFAdvancedSystems.Relationship.class)
+                        .map(value -> value.status() == MFAdvancedSystems.RelationshipStatus.MARRIED).orElse(false),
+                "Relationship ledger was not synchronized with the marriage");
+        helper.assertTrue(advanced.proposeMarriage(personA, personB, personA.id(), 4L).isEmpty(),
+                "Already married people were allowed to create a second marriage");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void siegeRequiresDeclaredWarAndRejectsDuplicateActiveSiege(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID attacker = UUID.randomUUID();
+        UUID defender = UUID.randomUUID();
+        var settlement = world.createSettlement(defender, "Siege Target")
+                .orElseThrow(() -> new AssertionError("Could not create siege target"));
+        helper.assertTrue(advanced.beginSiege(attacker, defender, settlement.id(),
+                        40, 25, 300L, 250L, world).isEmpty(),
+                "Siege started without a declared war");
+        helper.assertTrue(world.declareWar(attacker, defender), "Could not declare test war");
+        var siege = advanced.beginSiege(attacker, defender, settlement.id(),
+                        40, 25, 300L, 250L, world)
+                .orElseThrow(() -> new AssertionError("Valid siege was rejected during declared war"));
+        helper.assertTrue(siege.status() == MFAdvancedSystems.SiegeStatus.ACTIVE,
+                "New siege did not enter the active state");
+        helper.assertTrue(advanced.beginSiege(attacker, defender, settlement.id(),
+                        40, 25, 300L, 250L, world).isEmpty(),
+                "A second active siege was created against the same settlement");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void horseCompanionKeepsEntityIdentityAndMountedProgression(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID ownerId = UUID.randomUUID();
