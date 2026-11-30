@@ -70,6 +70,37 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** Dashboard packet constructors enforce page and payload bounds before network dispatch. */
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void managementPacketsRejectInvalidPagesAndOversizedSnapshots(GameTestHelper helper) {
+        var firstPage = new com.medievalfactions.network.MFManagementRequestPayload(0);
+        var lastPage = new com.medievalfactions.network.MFManagementRequestPayload(
+                com.medievalfactions.network.MFManagementRequestPayload.PAGE_COUNT - 1);
+        helper.assertTrue(firstPage.page() == 0 && lastPage.page() == 7,
+                "Management request must accept both boundary pages");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(-1)),
+                "Management request accepted a negative page");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(8)),
+                "Management request accepted a page outside the dashboard");
+
+        var normalized = new com.medievalfactions.network.MFManagementSnapshotPayload(0, null, null);
+        helper.assertTrue(normalized.title().equals("MEDIEVAL FACTIONS") && normalized.body().isEmpty(),
+                "Management snapshot did not normalize nullable text");
+        helper.assertTrue(!rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
+                        7, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS),
+                        "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS))),
+                "Management snapshot rejected payloads exactly at the documented limits");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
+                        0, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS + 1), "")),
+                "Management snapshot accepted an oversized title");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
+                        0, "Valid", "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS + 1))),
+                "Management snapshot accepted an oversized body");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(8, "Valid", "")),
+                "Management snapshot accepted an invalid page");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void allItemsHaveRuntimeRegistrations(GameTestHelper helper) {
         var items = MFItems.all();
@@ -1463,6 +1494,15 @@ public final class MFRegistryGameTests {
                 "Clock production must belong to the jeweler");
         helper.succeed();
     }
+    private static boolean rejectsPayload(Runnable constructor) {
+        try {
+            constructor.run();
+            return false;
+        } catch (IllegalArgumentException expected) {
+            return true;
+        }
+    }
+
     private static boolean rejectsSchema(Runnable loader) {
         try {
             loader.run();
