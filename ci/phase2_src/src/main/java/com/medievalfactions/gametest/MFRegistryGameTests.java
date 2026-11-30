@@ -1209,6 +1209,9 @@ public final class MFRegistryGameTests {
         var speed = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
         helper.assertTrue(speed != null && Math.abs(speed.getBaseValue() - 0.38D) < 0.0001D,
                 "Horse speed genome was not applied to the real movement attribute");
+        var jump = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
+        helper.assertTrue(jump != null && Math.abs(jump.getBaseValue() - 0.80D) < 0.0001D,
+                "Horse jump genome was not applied to the real jump-strength attribute");
         helper.assertTrue(Math.abs(horse.getMaxHealth() - 22.5F) < 0.001F,
                 "Horse health genome was not applied to the real max-health attribute");
         helper.succeed();
