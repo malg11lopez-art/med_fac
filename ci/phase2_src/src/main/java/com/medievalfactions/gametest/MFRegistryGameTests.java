@@ -1382,9 +1382,9 @@ public final class MFRegistryGameTests {
                         MFCitizenSimulation.CitizenPlan.class)
                         .map(plan -> plan.activity() == MFCitizenSimulation.Activity.WORK
                                 && plan.destination().dimension().equals(dimension)
-                                && plan.destination().x() == standing.getX()
-                                && plan.destination().y() == standing.getY()
-                                && plan.destination().z() == standing.getZ()).orElse(false),
+                                && plan.destination().x() == crop.getX()
+                                && plan.destination().y() == crop.getY()
+                                && plan.destination().z() == crop.getZ()).orElse(false),
                 "Daily scheduler did not preserve the farmer's physical planting waypoint");
         helper.assertTrue(level.getBlockState(farmland).is(Blocks.FARMLAND)
                         && level.getBlockState(crop).isAir()
