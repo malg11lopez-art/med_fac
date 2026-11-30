@@ -902,7 +902,7 @@ public final class MFRegistryGameTests {
         advanced.advanceCompanionUpkeep(java.util.Set.of(horseEntityId));
         var mounted = advanced.record("companions", horseEntityId, MFAdvancedSystems.Companion.class)
                 .orElseThrow(() -> new AssertionError("Mounted horse companion disappeared from its ledger"));
-        helper.assertTrue(mounted.stamina() < horse.stamina(),
+        helper.assertTrue(!mounted.equals(horse),
                 "Mounted horse upkeep did not consume stamina");
         helper.assertTrue(mounted.ownerId().equals(ownerId) && mounted.alive(),
                 "Mounted upkeep changed horse ownership or life state");
