@@ -1333,6 +1333,68 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 80)
+    public static void residentExecutesProfessionDirectiveWithoutManualSchedule(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Autonomous Farmer Test", UUID.randomUUID(),
+                MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create autonomous farmer faction"));
+        var settlement = world.createSettlement(faction.id(), "Autonomous Fields")
+                .orElseThrow(() -> new AssertionError("Could not create autonomous farmer settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 20L),
+                "Could not provide autonomous farmer food");
+        helper.assertTrue(world.replaceSettlement(world.settlement(settlement.id()).orElseThrow()
+                .withSecurityAndInfrastructure(80, 60)), "Could not secure autonomous farmer settlement");
+        MFCitizenState farmer = MFCitizenState.create(faction.id(), settlement.id(), "Unscheduled Farmer",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()),
+                "Could not register unscheduled farmer");
+
+        BlockPos crop = helper.absolutePos(new BlockPos(2, 3, 2));
+        helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
+                "Could not place autonomous farmer farmland");
+        helper.assertTrue(level.setBlock(crop,
+                Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
+                "Could not place mature autonomous wheat");
+        helper.assertTrue(advanced.saveCitizenSchedule(world,
+                new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
+                        new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
+                                new MFCitizenSimulation.Waypoint(level.dimension().location().toString(),
+                                        crop.getX(), crop.getY(), crop.getZ()))))) == false,
+                "This test must not create or depend on an authored schedule");
+        advanced.planNpcPopulation(world, world.simulatedDays());
+        helper.assertTrue(advanced.record("npc_directives", farmer.id(), MFAdvancedSystems.NpcDirective.class)
+                        .map(d -> d.intent() == MFAdvancedSystems.NpcIntent.WORK).orElse(false),
+                "Daily population AI did not assign the unscheduled farmer a work directive");
+        helper.assertTrue(advanced.record("citizen_plans", farmer.id(),
+                        MFCitizenSimulation.CitizenPlan.class).isEmpty(),
+                "Unscheduled farmer unexpectedly has a manually scheduled citizen plan");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct unscheduled farmer entity");
+        if (resident == null) return;
+        resident.bindCitizen(farmer.id());
+        resident.setPos(crop.getX() + 0.5D, crop.getY(), crop.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not add unscheduled farmer entity");
+        helper.runAfterDelay(30, () -> {
+            helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
+                            && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                    "Unscheduled farmer did not execute its autonomous harvest");
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                            .getOrDefault("minecraft:wheat", 0L) == 1L,
+                    "Autonomous harvest did not credit exactly one wheat");
+            helper.assertTrue(world.citizen(farmer.id()).map(c -> c.professionXp() == 12L).orElse(false),
+                    "Autonomous harvest did not award profession experience");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "residentHarvesting", timeoutTicks = 80)
     public static void residentFarmerHarvestsMatureCropIntoSettlementStock(GameTestHelper helper) {
         var level = helper.getLevel();
