@@ -27,36 +27,39 @@ public final class MFHorseCommands {
 
     @SubscribeEvent
     public static void register(RegisterCommandsEvent event) {
-        var horse = Commands.literal("horse")
-                .then(Commands.literal("profile")
-                        .then(Commands.argument("horse_id", StringArgumentType.word())
-                        .then(Commands.argument("sex", StringArgumentType.word())
-                        .then(Commands.argument("speed", IntegerArgumentType.integer(1, 100))
-                        .then(Commands.argument("jump", IntegerArgumentType.integer(1, 100))
-                        .then(Commands.argument("stamina", IntegerArgumentType.integer(1, 100))
-                        .then(Commands.argument("health", IntegerArgumentType.integer(1, 100))
-                        .then(Commands.argument("temperament", IntegerArgumentType.integer(1, 100))
-                                .executes(ctx -> registerProfile(ctx.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(ctx, "horse_id"),
-                                        StringArgumentType.getString(ctx, "sex"),
-                                        IntegerArgumentType.getInteger(ctx, "speed"),
-                                        IntegerArgumentType.getInteger(ctx, "jump"),
-                                        IntegerArgumentType.getInteger(ctx, "stamina"),
-                                        IntegerArgumentType.getInteger(ctx, "health"),
-                                        IntegerArgumentType.getInteger(ctx, "temperament"))))))))))
-                .then(Commands.literal("breed")
-                        .then(Commands.argument("mare_id", StringArgumentType.word())
-                        .then(Commands.argument("stallion_id", StringArgumentType.word())
-                        .then(Commands.argument("seed", LongArgumentType.longArg())
-                                .executes(ctx -> breed(ctx.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(ctx, "mare_id"),
-                                        StringArgumentType.getString(ctx, "stallion_id"),
-                                        LongArgumentType.getLong(ctx, "seed")))))))
-                .then(Commands.literal("foal")
-                        .then(Commands.argument("foal_id", StringArgumentType.word())
-                                .executes(ctx -> claimFoal(ctx.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(ctx, "foal_id")))))
-                .then(Commands.literal("list").executes(ctx -> list(ctx.getSource().getPlayerOrException())));
+        var profileTemperament = Commands.argument("temperament", IntegerArgumentType.integer(1, 100))
+                .executes(ctx -> registerProfile(ctx.getSource().getPlayerOrException(),
+                        StringArgumentType.getString(ctx, "horse_id"),
+                        StringArgumentType.getString(ctx, "sex"),
+                        IntegerArgumentType.getInteger(ctx, "speed"),
+                        IntegerArgumentType.getInteger(ctx, "jump"),
+                        IntegerArgumentType.getInteger(ctx, "stamina"),
+                        IntegerArgumentType.getInteger(ctx, "health"),
+                        IntegerArgumentType.getInteger(ctx, "temperament")));
+        var profileHealth = Commands.argument("health", IntegerArgumentType.integer(1, 100)).then(profileTemperament);
+        var profileStamina = Commands.argument("stamina", IntegerArgumentType.integer(1, 100)).then(profileHealth);
+        var profileJump = Commands.argument("jump", IntegerArgumentType.integer(1, 100)).then(profileStamina);
+        var profileSpeed = Commands.argument("speed", IntegerArgumentType.integer(1, 100)).then(profileJump);
+        var profileSex = Commands.argument("sex", StringArgumentType.word()).then(profileSpeed);
+        var profileHorse = Commands.argument("horse_id", StringArgumentType.word()).then(profileSex);
+        var profile = Commands.literal("profile").then(profileHorse);
+
+        var breedSeed = Commands.argument("seed", LongArgumentType.longArg())
+                .executes(ctx -> breed(ctx.getSource().getPlayerOrException(),
+                        StringArgumentType.getString(ctx, "mare_id"),
+                        StringArgumentType.getString(ctx, "stallion_id"),
+                        LongArgumentType.getLong(ctx, "seed")));
+        var breedStallion = Commands.argument("stallion_id", StringArgumentType.word()).then(breedSeed);
+        var breedMare = Commands.argument("mare_id", StringArgumentType.word()).then(breedStallion);
+        var breed = Commands.literal("breed").then(breedMare);
+
+        var foalId = Commands.argument("foal_id", StringArgumentType.word())
+                .executes(ctx -> claimFoal(ctx.getSource().getPlayerOrException(),
+                        StringArgumentType.getString(ctx, "foal_id")));
+        var foal = Commands.literal("foal").then(foalId);
+        var list = Commands.literal("list").executes(ctx -> list(ctx.getSource().getPlayerOrException()));
+
+        var horse = Commands.literal("horse").then(profile).then(breed).then(foal).then(list);
         event.getDispatcher().register(Commands.literal("mf").then(horse));
     }
 
