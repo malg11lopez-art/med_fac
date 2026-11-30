@@ -1185,6 +1185,21 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseGenomeChangesRealMountMovementAndHealth(GameTestHelper helper) {
+        var horse = MFEntities.HORSE.get().create(helper.getLevel());
+        helper.assertTrue(horse != null, "Could not create horse entity for genome application");
+        if (horse == null) return;
+        var genome = new MFHorseLifecycle.HorseGenome(80, 60, 70, 50, 45);
+        horse.applyGenome(genome);
+        var speed = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        helper.assertTrue(speed != null && Math.abs(speed.getBaseValue() - 0.38D) < 0.0001D,
+                "Horse speed genome was not applied to the real movement attribute");
+        helper.assertTrue(Math.abs(horse.getMaxHealth() - 22.5F) < 0.001F,
+                "Horse health genome was not applied to the real max-health attribute");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void horseBreedingInheritsTraitsAndBirthsFoalOnce(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID ownerId = UUID.randomUUID();
