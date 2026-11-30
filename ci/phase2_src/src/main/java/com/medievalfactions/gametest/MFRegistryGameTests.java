@@ -1279,7 +1279,7 @@ public final class MFRegistryGameTests {
         var schedule = new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
                 new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
                         new MFCitizenSimulation.Waypoint(dimension,
-                                standing.getX(), standing.getY(), standing.getZ()))));
+                                crop.getX(), crop.getY(), crop.getZ()))));
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
                 "Could not save farmer work schedule");
         // Initialize the daily plan using the same progression as the server tick.
@@ -1303,29 +1303,32 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct farmer resident entity");
         if (resident == null) return;
         resident.bindCitizen(farmer.id());
-        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        resident.setPos(crop.getX() + 0.5D, crop.getY(), crop.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add farmer entity to GameTest world");
 
-        for (int i = 0; i < 10; i++) resident.tick();
-        helper.assertTrue(resident.visualRole() == 1,
-                "Farmer profession was not synchronized to the resident renderer");
-        helper.assertTrue(level.getBlockState(crop).is(Blocks.CARROTS)
-                        && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
-                "Mature crop was not replanted to age zero after harvest; actual block: "
-                        + level.getBlockState(crop));
-        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
-                        .getOrDefault("minecraft:carrot", 0L) == 2L,
-                "Harvest output was not credited to settlement inventory");
-        helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
-                "A successful physical harvest must award farmer profession experience");
-
-        for (int i = 0; i < 20; i++) resident.tick();
-        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
-                        .getOrDefault("minecraft:carrot", 0L) == 2L,
-                "Repeated resident ticks duplicated the same crop harvest");
-        helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
-                "Repeated resident ticks duplicated farmer profession experience");
-        helper.succeed();
+        // Run through the actual server entity lifecycle. The resident stands in
+        // the crop's work cell (the crop has no collision), not one block above it.
+        helper.runAfterDelay(20, () -> {
+            helper.assertTrue(resident.visualRole() == 1,
+                    "Farmer profession was not synchronized to the resident renderer");
+            helper.assertTrue(level.getBlockState(crop).is(Blocks.CARROTS)
+                            && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                    "Mature crop was not replanted to age zero after harvest; actual block: "
+                            + level.getBlockState(crop));
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                            .getOrDefault("minecraft:carrot", 0L) == 2L,
+                    "Harvest output was not credited to settlement inventory");
+            helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
+                    "A successful physical harvest must award farmer profession experience");
+            helper.runAfterDelay(30, () -> {
+                helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:carrot", 0L) == 2L,
+                        "Repeated resident ticks duplicated the same crop harvest");
+                helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
+                        "Repeated resident ticks duplicated farmer profession experience");
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(template = "empty", batch = "residentPlanting", timeoutTicks = 80)
@@ -1361,7 +1364,7 @@ public final class MFRegistryGameTests {
         var schedule = new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
                 new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
                         new MFCitizenSimulation.Waypoint(dimension,
-                                standing.getX(), standing.getY(), standing.getZ()))));
+                                crop.getX(), crop.getY(), crop.getZ()))));
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
                 "Could not save planter work schedule");
         advanced.advanceToDay(world, factions, 0L);
@@ -1391,7 +1394,7 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct planter resident entity");
         if (resident == null) return;
         resident.bindCitizen(farmer.id());
-        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        resident.setPos(crop.getX() + 0.5D, crop.getY(), crop.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add planter resident to GameTest world");
         // Let the GameTest server tick the entity normally. Calling Entity.tick()
         // directly bypasses parts of the real level lifecycle and can make this
