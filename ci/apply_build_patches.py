@@ -120,17 +120,6 @@ gametest_target.parent.mkdir(parents=True, exist_ok=True)
 gametest_target.write_text(phase2_gametest_overlay.read_text(encoding="utf-8"), encoding="utf-8")
 print("Applied phase2 NeoForge GameTest regression suite overlay")
 
-# Apply the phase2 resident runtime so the tested AI/gameplay implementation is
-# the exact source shipped in the built mod, not only the QA snapshot.
-phase2_resident_overlay = (
-    Path(__file__).resolve().parent
-    / "phase2_src/src/main/java/com/medievalfactions/entity/MFResidentEntity.java"
-)
-resident_target = root / "entity/MFResidentEntity.java"
-if not phase2_resident_overlay.is_file():
-    raise SystemExit("Missing phase2 resident runtime overlay")
-resident_target.write_text(phase2_resident_overlay.read_text(encoding="utf-8"), encoding="utf-8")
-print("Applied phase2 resident AI and physical profession runtime overlay")
 
 # Add the operator-only preview command for all 75 registered SoundEvents.
 overlay_sound = Path(__file__).resolve().parent / "overlays/MFSoundPreview.java"
