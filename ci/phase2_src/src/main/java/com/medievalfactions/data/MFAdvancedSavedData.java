@@ -470,6 +470,29 @@ public final class MFAdvancedSavedData extends SavedData {
         }
     }
 
+    /** Claims a mature foal for its owner and binds the real spawned horse entity to its inherited profile. */
+    public synchronized Optional<Companion> claimHorseFoal(UUID foalId, UUID ownerId, UUID horseEntityId,
+            int maxHealth, int maxStamina) {
+        var foal = record("horse_foals", foalId,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class).orElse(null);
+        if (foal == null || ownerId == null || horseEntityId == null || !foal.ownerId().equals(ownerId)
+                || !foal.mature() || maxHealth < 1 || maxStamina < 1 || maxStamina > 100
+                || record("companions", horseEntityId, Companion.class).isPresent()
+                || record("horse_profiles", horseEntityId,
+                        com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class).isPresent()) return Optional.empty();
+        var companion = registerCompanion(horseEntityId, ownerId, CompanionSpecies.HORSE, maxHealth, maxStamina);
+        if (companion.isEmpty()) return Optional.empty();
+        var profile = new com.medievalfactions.domain.MFHorseLifecycle.HorseProfile(
+                horseEntityId, ownerId, foal.sex(), foal.genome(), -1L);
+        if (!storeSimulationRecord("horse_profiles", horseEntityId, profile,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class)) {
+            remove("companions", horseEntityId);
+            return Optional.empty();
+        }
+        remove("horse_foals", foalId);
+        return companion;
+    }
+
     /** Registers genetics only for a live, owned dragon already known to the companion system. */
     public synchronized boolean registerDragonGenome(UUID dragonId, UUID ownerId,
             com.medievalfactions.domain.MFDragonLifecycle.DragonGenome genome) {
