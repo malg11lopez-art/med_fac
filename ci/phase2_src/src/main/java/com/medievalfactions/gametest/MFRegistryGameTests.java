@@ -1379,7 +1379,14 @@ public final class MFRegistryGameTests {
         helper.runAfterDelay(30, () -> {
             helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
                             && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
-                    "Unscheduled farmer did not execute its autonomous harvest");
+                    "Unscheduled farmer did not execute its autonomous harvest; ticks=" + resident.tickCount
+                            + ", alive=" + resident.isAlive() + ", removed=" + resident.isRemoved()
+                            + ", tracked=" + (level.getEntity(resident.getUUID()) != null)
+                            + ", position=" + resident.blockPosition()
+                            + ", seeds=" + world.settlement(settlement.id()).orElseThrow()
+                                    .inventory().getOrDefault("minecraft:wheat_seeds", 0L)
+                            + ", directive=" + advanced.record("npc_directives", farmer.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing"));
             helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
                             .getOrDefault("minecraft:wheat", 0L) == 1L,
                     "Autonomous harvest did not credit exactly one wheat");
