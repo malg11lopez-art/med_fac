@@ -39,6 +39,7 @@ javac -encoding UTF-8 -d "$OUT" \
   "$ROOT/tools/MFSimulationSystemsSelfTest.java" \
   "$ROOT/tools/MFPlayerSkinRulesSelfTest.java"
 java -ea -cp "$OUT" com.medievalfactions.tools.DomainCoreSelfTest
+java -ea -cp "$OUT" com.medievalfactions.tools.MFRaceGeneticsSelfTest
 java -ea -cp "$OUT" com.medievalfactions.tools.MFAdvancedSystemsSelfTest
 java -ea -cp "$OUT" com.medievalfactions.tools.MFSimulationSystemsSelfTest
 java -ea -cp "$OUT" com.medievalfactions.tools.MFPlayerSkinRulesSelfTest
