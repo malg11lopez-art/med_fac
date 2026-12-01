@@ -9,6 +9,7 @@ import com.medievalfactions.domain.MFSettlementState;
 import com.medievalfactions.domain.MFWorkOrderState;
 import com.medievalfactions.domain.MFPopulationIndex;
 import com.medievalfactions.domain.MFRaceBiology;
+import com.medievalfactions.domain.MFRaceGeneticsExtension;
 import com.medievalfactions.domain.MFRecipeCatalog;
 import com.medievalfactions.domain.MFWorkstationRules;
 import net.minecraft.core.HolderLookup;
@@ -1344,7 +1345,73 @@ public final class MFAdvancedSavedData extends SavedData {
                 put("persons", citizen.id(), new Person(old.id(), old.factionId(), old.race(), old.affinity(), old.element(),
                         old.sex(), citizen.ageDays(), citizen.health(), old.familyName()));
             }
+            Person current = record("persons", citizen.id(), Person.class).orElse(null);
+            if (current != null) ensurePersonGenome(current);
         }
+    }
+
+    /** Creates a stable founder genome for legacy citizens and keeps it in the existing lineage bucket. */
+    private MFRaceGeneticsExtension.Genome ensurePersonGenome(Person person) {
+        Lineage existing = record("lineage", person.id(), Lineage.class).orElse(null);
+        if (existing != null && existing.genome() != null) return existing.genome();
+        long seed = person.id().getMostSignificantBits() ^ person.id().getLeastSignificantBits();
+        MFRaceGeneticsExtension.Race race = geneticsRace(person.race().name());
+        MFRaceGeneticsExtension.Sex sex = geneticsSex(person.sex().name());
+        MFRaceGeneticsExtension.Faction affinity = person.affinity().name().equals("SOLAR")
+                ? MFRaceGeneticsExtension.Faction.SOLAR
+                : person.affinity().name().equals("LUNAR")
+                    ? MFRaceGeneticsExtension.Faction.LUNAR : MFRaceGeneticsExtension.Faction.NEUTRAL;
+        var genome = MFRaceGeneticsExtension.founder(race, sex, affinity, seed);
+        String familyName = existing == null ? person.familyName() : existing.familyName();
+        UUID motherId = existing == null ? null : existing.motherId();
+        UUID fatherId = existing == null ? null : existing.fatherId();
+        put("lineage", person.id(), new Lineage(person.id(), motherId, fatherId, familyName, genome));
+        return genome;
+    }
+
+    private static MFRaceGeneticsExtension.Race geneticsRace(String legacyRace) {
+        String key = legacyRace == null ? "" : legacyRace.toUpperCase(java.util.Locale.ROOT);
+        return switch (key) {
+            case "HUMAN", "HUMANS" -> MFRaceGeneticsExtension.Race.HUMAN;
+            case "ELF", "ELVES" -> MFRaceGeneticsExtension.Race.ELF;
+            case "DWARF", "DWARVES" -> MFRaceGeneticsExtension.Race.DWARF;
+            case "ORC", "ORCS" -> MFRaceGeneticsExtension.Race.ORC;
+            case "BEASTMAN", "BEASTMEN", "BEASTFOLK" -> MFRaceGeneticsExtension.Race.BEASTFOLK;
+            case "GOBLIN", "GOBLINS" -> MFRaceGeneticsExtension.Race.GOBLIN;
+            case "DRACONIC", "DRACONID" -> MFRaceGeneticsExtension.Race.DRACONIC;
+            case "VAMPIRE", "VAMPIRES" -> MFRaceGeneticsExtension.Race.VAMPIRE;
+            case "UNDEAD" -> MFRaceGeneticsExtension.Race.UNDEAD;
+            case "FAE", "FAERIE", "FAERIES" -> MFRaceGeneticsExtension.Race.FAE;
+            case "CELESTIAL", "CELESTIALS" -> MFRaceGeneticsExtension.Race.CELESTIAL;
+            case "DEMON", "DEMONS" -> MFRaceGeneticsExtension.Race.DEMON;
+            case "SIRENID", "SIRENIDS", "MERFOLK" -> MFRaceGeneticsExtension.Race.SIRENID;
+            case "CENTAUR", "CENTAURS" -> MFRaceGeneticsExtension.Race.CENTAUR;
+            case "GIANT", "GIANTS" -> MFRaceGeneticsExtension.Race.GIANT;
+            case "HARPY", "HARPIES" -> MFRaceGeneticsExtension.Race.HARPY;
+            default -> MFRaceGeneticsExtension.Race.HUMAN;
+        };
+    }
+
+    private static MFRaceGeneticsExtension.Sex geneticsSex(String legacySex) {
+        return switch (legacySex == null ? "" : legacySex.toUpperCase(java.util.Locale.ROOT)) {
+            case "FEMALE" -> MFRaceGeneticsExtension.Sex.FEMALE;
+            case "INTERSEX" -> MFRaceGeneticsExtension.Sex.INTERSEX;
+            default -> MFRaceGeneticsExtension.Sex.MALE;
+        };
+    }
+
+    public synchronized Optional<MFRaceGeneticsExtension.Genome> citizenGenome(UUID citizenId) {
+        return record("lineage", citizenId, Lineage.class).map(Lineage::genome);
+    }
+
+    public synchronized boolean saveCitizenGenome(UUID citizenId, MFRaceGeneticsExtension.Genome genome) {
+        if (citizenId == null || genome == null) return false;
+        Lineage existing = record("lineage", citizenId, Lineage.class).orElse(null);
+        put("lineage", citizenId, new Lineage(citizenId,
+                existing == null ? genome.mother() : existing.motherId(),
+                existing == null ? genome.father() : existing.fatherId(),
+                existing == null ? "" : existing.familyName(), genome));
+        return true;
     }
 
     private void advancePregnancies(MFWorldSavedData world, MFFactionSavedData factions, long day) {
@@ -1357,7 +1424,16 @@ public final class MFAdvancedSavedData extends SavedData {
             if (birth.isEmpty()) { put("pregnancies", pregnancy.id(), pregnancy.lose()); continue; }
             Person child = birth.get().child();
             put("persons", child.id(), child);
-            put("lineage", child.id(), new Lineage(child.id(), pregnancy.motherId(), pregnancy.fatherId(), birth.get().inheritedFamilyName()));
+            MFRaceGeneticsExtension.Genome motherGenome = mother == null ? null : ensurePersonGenome(mother);
+            MFRaceGeneticsExtension.Genome fatherGenome = father == null ? null : ensurePersonGenome(father);
+            long geneticsSeed = pregnancy.id().getMostSignificantBits()
+                    ^ pregnancy.id().getLeastSignificantBits() ^ day;
+            var inheritedGenome = MFRaceGeneticsExtension.conceive(motherGenome, fatherGenome,
+                    pregnancy.motherId(), pregnancy.fatherId(), geneticsSex(child.sex().name()), geneticsSeed)
+                    .orElseGet(() -> MFRaceGeneticsExtension.founder(geneticsRace(child.race().name()),
+                            geneticsSex(child.sex().name()), MFRaceGeneticsExtension.Faction.NEUTRAL, geneticsSeed));
+            put("lineage", child.id(), new Lineage(child.id(), pregnancy.motherId(), pregnancy.fatherId(),
+                    birth.get().inheritedFamilyName(), inheritedGenome));
             // When the mother is a registered citizen, add the baby to her settlement as a dependent NPC.
             MFCitizenState motherCitizen = index.citizen(mother.id()).orElse(null);
             if (motherCitizen != null) {
@@ -1370,7 +1446,12 @@ public final class MFAdvancedSavedData extends SavedData {
         }
     }
 
-    public record Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName) {}
+    public record Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName,
+                          MFRaceGeneticsExtension.Genome genome) {
+        public Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName) {
+            this(personId, motherId, fatherId, familyName, null);
+        }
+    }
 
     // ------------------------------------------------------------------
     // SavedData serialization. Each typed record is stored as bounded JSON in its own NBT entry.
