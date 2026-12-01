@@ -67,7 +67,22 @@ public final class MFRaceGeneticsSelfTest {
         try { MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,-1L); }
         catch(IllegalArgumentException expected) { negativeAgeRejected=true; }
         check(negativeAgeRejected,"negative age rejected");
-        System.out.println("MFRaceGeneticsSelfTest: PASS (16 races, profiles, inheritance, compatibility and life stages)");
+        var vampireHealth=MFRaceGeneticsExtension.hereditaryProfile(vamp);
+        check(vampireHealth.predispositions().contains(MFRaceGeneticsExtension.Predisposition.SUNLIGHT_SENSITIVITY),
+                "vampire sunlight predisposition is derived from ancestry");
+        check(vampireHealth.predispositions().contains(MFRaceGeneticsExtension.Predisposition.BLOOD_HUNGER),
+                "vampire blood-hunger predisposition is derived from ancestry");
+        check(MFRaceGeneticsExtension.hereditaryProfile(a).predispositions()
+                .contains(MFRaceGeneticsExtension.Predisposition.ARCANE_OVERLOAD),
+                "magic sensitivity trait creates arcane overload predisposition");
+        check(MFRaceGeneticsExtension.hereditaryProfile(
+                MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.SIRENID,
+                        MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.LUNAR,44L))
+                .predispositions().contains(MFRaceGeneticsExtension.Predisposition.AQUATIC_DEHYDRATION),
+                "aquatic adaptation creates aquatic hydration predisposition");
+        check(MFRaceGeneticsExtension.hereditaryProfile(a).predispositions().isEmpty()==false,
+                "hereditary profile is deterministically derived");
+        System.out.println("MFRaceGeneticsSelfTest: PASS (16 races, profiles, inheritance, compatibility and life stages and predispositions)");
     }
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
 }
