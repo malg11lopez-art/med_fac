@@ -591,6 +591,37 @@ public final class MFRegistryGameTests {
      * oversized, missing-ID and duplicate-ID entries are discarded independently.
      */
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void citizenLineagePersistsInheritedGenetics(GameTestHelper helper) {
+        MFAdvancedSavedData data = new MFAdvancedSavedData();
+        UUID motherId = UUID.randomUUID();
+        UUID fatherId = UUID.randomUUID();
+        UUID childId = UUID.randomUUID();
+        var mother = com.medievalfactions.domain.MFRaceGeneticsExtension.founder(
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Race.ELF,
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Sex.FEMALE,
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Faction.SOLAR, 11L);
+        var father = com.medievalfactions.domain.MFRaceGeneticsExtension.founder(
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Race.HUMAN,
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Sex.MALE,
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Faction.SOLAR, 12L);
+        var child = com.medievalfactions.domain.MFRaceGeneticsExtension.conceive(
+                mother, father, motherId, fatherId,
+                com.medievalfactions.domain.MFRaceGeneticsExtension.Sex.FEMALE, 13L)
+                .orElseThrow(() -> new AssertionError("Genetic inheritance unexpectedly rejected valid parents"));
+        helper.assertTrue(data.saveCitizenGenome(motherId, mother), "Could not persist maternal genome");
+        helper.assertTrue(data.saveCitizenGenome(fatherId, father), "Could not persist paternal genome");
+        helper.assertTrue(data.saveCitizenGenome(childId, child), "Could not persist child genome");
+        CompoundTag saved = data.save(new CompoundTag(), helper.getLevel().registryAccess());
+        MFAdvancedSavedData restored = MFAdvancedSavedData.load(saved, helper.getLevel().registryAccess());
+        helper.assertTrue(restored.citizenGenome(childId).map(child::equals).orElse(false),
+                "Inherited child genome was lost during SavedData reload");
+        helper.assertTrue(restored.record("lineage", childId, MFAdvancedSavedData.Lineage.class)
+                .map(lineage -> motherId.equals(lineage.motherId()) && fatherId.equals(lineage.fatherId()))
+                .orElse(false), "Genetic lineage lost parent identity during reload");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void advancedSavedDataSkipsCorruptRecordsWithoutLosingValidOnes(GameTestHelper helper) {
         MFAdvancedSavedData source = new MFAdvancedSavedData();
         UUID validId = UUID.randomUUID();

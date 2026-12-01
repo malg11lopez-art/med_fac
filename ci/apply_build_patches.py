@@ -140,9 +140,8 @@ preview_target = root / "registry/MFSoundPreview.java"
 if not overlay_sound.is_file():
     raise SystemExit("Missing CI overlay: overlays/MFSoundPreview.java")
 preview_target.parent.mkdir(parents=True, exist_ok=True)
-if not preview_target.exists():
-    preview_target.write_text(overlay_sound.read_text(encoding="utf-8"), encoding="utf-8")
-    print("Added operator SoundEvent preview registry")
+preview_target.write_text(overlay_sound.read_text(encoding="utf-8"), encoding="utf-8")
+print("Installed operator SoundEvent preview registry")
 
 advanced_commands = root / "command/MFAdvancedCommands.java"
 command_text = advanced_commands.read_text(encoding="utf-8")
