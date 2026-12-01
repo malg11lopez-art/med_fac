@@ -1460,7 +1460,7 @@ public final class MFAdvancedSavedData extends SavedData {
             put("lineage", child.id(), new Lineage(child.id(), pregnancy.motherId(), pregnancy.fatherId(),
                     birth.get().inheritedFamilyName(), inheritedGenome, inheritedAppearance));
             // When the mother is a registered citizen, add the baby to her settlement as a dependent NPC.
-            MFCitizenState motherCitizen = index.citizen(mother.id()).orElse(null);
+            MFCitizenState motherCitizen = mother == null ? null : index.citizen(mother.id()).orElse(null);
             if (motherCitizen != null) {
                 RaceFamily primaryRace = factions.getFaction(motherCitizen.factionId()).map(f -> f.primaryRace()).orElse(null);
                 MFCitizenState baby = MFCitizenState.createWithId(child.id(), motherCitizen.factionId(), motherCitizen.settlementId(),
