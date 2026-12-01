@@ -147,15 +147,34 @@ public final class MFRaceGeneticsExtension {
         return new Phenotype(heightCm, buildIndex, hair, eyes, skin, body, wings, horns, scales, fur, 0);
     }
 
+    private static int[] heightRange(Race race) {
+        return switch (race) {
+            case DWARF, GOBLIN, FAE -> new int[]{105, 155};
+            case GIANT -> new int[]{205, 260};
+            case CENTAUR, DRACONIC -> new int[]{165, 220};
+            default -> new int[]{145, 205};
+        };
+    }
+
     /** Parent-derived appearance with bounded variation and mandatory racial anatomy. */
     public static Phenotype inheritPhenotype(Phenotype mother, Phenotype father, Race race, long seed) {
         if (mother == null || father == null || race == null) throw new IllegalArgumentException("Both parental phenotypes and race are required");
         Random random = new Random(seed ^ 0x5048454E4F545950L);
-        int height = clamp((mother.heightCm() + father.heightCm()) / 2 + random.nextInt(13) - 6, 90, 260);
+        int[] heightRange = heightRange(race);
+        int height = clamp((mother.heightCm() + father.heightCm()) / 2 + random.nextInt(13) - 6,
+                heightRange[0], heightRange[1]);
         int buildIndex = clamp((mother.buildIndex() + father.buildIndex()) / 2 + random.nextInt(11) - 5, 70, 130);
         HairColor hair = random.nextBoolean() ? mother.hair() : father.hair();
         EyeColor eyes = random.nextBoolean() ? mother.eyes() : father.eyes();
-        SkinTone skin = random.nextBoolean() ? mother.skin() : father.skin();
+        SkinTone inheritedSkin = random.nextBoolean() ? mother.skin() : father.skin();
+        SkinTone skin = switch (race) {
+            case UNDEAD -> SkinTone.ASHEN;
+            case DRACONIC -> random.nextBoolean() ? SkinTone.CRIMSON : SkinTone.EMERALD;
+            case CELESTIAL -> SkinTone.PALE;
+            case DEMON -> SkinTone.CRIMSON;
+            case SIRENID -> SkinTone.AZURE;
+            default -> inheritedSkin;
+        };
         Build body = Build.values()[Math.min(Build.values().length - 1, Math.max(0, (buildIndex - 70) / 10))];
         boolean wings = race == Race.FAE || race == Race.CELESTIAL || race == Race.HARPY
                 || (mother.wings() && father.wings()) || ((mother.wings() || father.wings()) && random.nextBoolean());
