@@ -51,7 +51,23 @@ public final class MFRaceGeneticsSelfTest {
                 MFRaceGeneticsExtension.Sex.MALE,MFRaceGeneticsExtension.Faction.LUNAR,4);
         check(MFRaceGeneticsExtension.biologicallyCompatible(a,vamp),"vampire ancestry remains biologically compatible");
         check(MFRaceGeneticsExtension.lifespanYears(MFRaceGeneticsExtension.Race.UNDEAD)==0,"undead lifespan handled separately");
-        System.out.println("MFRaceGeneticsSelfTest: PASS (16 races, profiles, inheritance, compatibility)");
+        var humanInfant=MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,0L);
+        check(humanInfant.stage()==MFRaceGeneticsExtension.LifeStage.INFANT,"newborn enters infant stage");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*20)
+                .stage()==MFRaceGeneticsExtension.LifeStage.ADULT,"human reaches adult stage");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.ELF,365L*20)
+                .stage()==MFRaceGeneticsExtension.LifeStage.YOUTH,"long-lived elf matures later");
+        var oldHuman=MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*90);
+        check(oldHuman.stage()==MFRaceGeneticsExtension.LifeStage.ANCIENT,"life beyond expected lifespan is represented safely");
+        check(oldHuman.remainingDays()==0L,"remaining biological lifespan never becomes negative");
+        var undeadAge=MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.UNDEAD,365L*5000);
+        check(undeadAge.stage()==MFRaceGeneticsExtension.LifeStage.IMMORTAL
+                && undeadAge.remainingDays()==Long.MAX_VALUE,"undead use ageless profile");
+        boolean negativeAgeRejected=false;
+        try { MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,-1L); }
+        catch(IllegalArgumentException expected) { negativeAgeRejected=true; }
+        check(negativeAgeRejected,"negative age rejected");
+        System.out.println("MFRaceGeneticsSelfTest: PASS (16 races, profiles, inheritance, compatibility and life stages)");
     }
     private static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
 }
