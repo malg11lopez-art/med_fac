@@ -234,6 +234,17 @@ public final class MFManagementDashboard {
         }
         out.append("habitantes con genética\n");
         ageRows.forEach(line -> out.append(line).append('\n'));
+        out.append("PREDISPOSICIONES HEREDITARIAS (no son diagnósticos)\\n");
+        int shownRisks = 0;
+        for (MFCitizenState citizen : population) {
+            var genome = data.citizenGenome(citizen.id()).orElse(null);
+            if (genome == null) continue;
+            var predispositions = MFRaceGeneticsExtension.hereditaryProfile(genome).predispositions();
+            if (predispositions.isEmpty()) continue;
+            out.append(citizen.name()).append(" | ").append(String.join(", ",
+                    predispositions.stream().map(Enum::name).toList())).append('\\n');
+            if (++shownRisks >= 5) break;
+        }
         out.append("Medicina: ").append(data.count("medical_cases"))
                 .append(" casos | clínicas ").append(data.count("clinics")).append('\n');
         for (MFFamilyCare.Marriage marriage : data.records("marriages", MFFamilyCare.Marriage.class).stream().limit(6).toList()) {
