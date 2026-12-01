@@ -31,6 +31,17 @@ public final class MFRaceGeneticsSelfTest {
         check(MFRaceGeneticsExtension.conceive(a,b,UUID.randomUUID(),UUID.randomUUID(),
                 MFRaceGeneticsExtension.Sex.FEMALE,42L).orElseThrow().equals(child)==false,
                 "sex and parent ids distinguish child records");
+        var motherLook=MFRaceGeneticsExtension.founderPhenotype(a.race(),101L);
+        var fatherLook=MFRaceGeneticsExtension.founderPhenotype(b.race(),202L);
+        var childLook=MFRaceGeneticsExtension.inheritPhenotype(motherLook,fatherLook,child.race(),303L);
+        check(childLook.generation()==1,"appearance generation increments");
+        check(childLook.heightCm()>=90&&childLook.heightCm()<=260,"inherited height remains bounded");
+        check(childLook.buildIndex()>=70&&childLook.buildIndex()<=130,"inherited build remains bounded");
+        check(childLook.hair()==motherLook.hair()||childLook.hair()==fatherLook.hair(),"hair colour inherited from a parent");
+        var draconicLook=MFRaceGeneticsExtension.founderPhenotype(MFRaceGeneticsExtension.Race.DRACONIC,404L);
+        check(draconicLook.scales(),"draconic phenotype preserves scales");
+        check(MFRaceGeneticsExtension.founderPhenotype(MFRaceGeneticsExtension.Race.HARPY,405L).wings(),
+                "harpy phenotype preserves wings");
         var undead=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.UNDEAD,
                 MFRaceGeneticsExtension.Sex.MALE,MFRaceGeneticsExtension.Faction.LUNAR,3);
         check(!MFRaceGeneticsExtension.biologicallyCompatible(a,undead),"undead cannot conceive biologically");
