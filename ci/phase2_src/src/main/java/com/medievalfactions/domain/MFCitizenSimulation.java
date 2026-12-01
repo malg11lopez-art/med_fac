@@ -90,6 +90,7 @@ public final class MFCitizenSimulation {
             case SLEEP -> Directive.SLEEP;
             case WORK -> Directive.WORK;
             case EAT -> Directive.SEEK_FOOD;
+            case HAUL -> Directive.HAUL;
             case SOCIALIZE -> Directive.SOCIALIZE;
             case TRAIN -> Directive.TRAIN;
             case GUARD -> Directive.GUARD;
