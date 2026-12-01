@@ -198,8 +198,8 @@ public final class MFRaceGeneticsExtension {
             boolean x=a.traits().contains(t), y=b.traits().contains(t);
             if(x&&y || (x||y)&&random.nextBoolean()) traits.add(t);
         }
-        // Core species traits cannot disappear completely through random inheritance.
-        for(Trait t:baseline.traits()) if(random.nextInt(4)==0) traits.add(t);
+        // Core species traits are mandatory; only secondary inherited traits may vary.
+        traits.addAll(baseline.traits());
         Faction affinity = a.affinity()==b.affinity()?a.affinity():Faction.NEUTRAL;
         return Optional.of(new Genome(race,childSex,affinity,stats,resistance,traits,mother,father,
                 Math.max(a.generation(),b.generation())+1));
