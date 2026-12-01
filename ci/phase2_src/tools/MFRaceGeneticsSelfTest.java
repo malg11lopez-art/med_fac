@@ -10,7 +10,10 @@ public final class MFRaceGeneticsSelfTest {
         for(var race:races) {
             var g=MFRaceGeneticsExtension.founder(race,MFRaceGeneticsExtension.Sex.FEMALE,
                     MFRaceGeneticsExtension.Faction.NEUTRAL,123L);
-            check(g.stats()!=null && g.resistances().size()==6,"complete balanced profile "+race);
+            check(g.stats()!=null && g.resistances().size()==6,"complete profile "+race);
+            int budget=g.stats().strength()+g.stats().agility()+g.stats().vitality()
+                    +g.stats().intellect()+g.stats().willpower()+g.stats().charisma();
+            check(budget>=570 && budget<=630,"racial stat budget "+race+" = "+budget);
             check(g.resistances().values().stream().allMatch(v->v>=0&&v<=30),"bounded resistance "+race);
         }
         var a=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.ELF,
