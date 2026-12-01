@@ -16,4 +16,10 @@ public final class MFManagementAccessRules {
     public static boolean mayRequest(long now, long previous) {
         return now < previous || now - previous >= REQUEST_COOLDOWN_TICKS;
     }
+
+    /** Rejects delayed responses from an older request, even when the user has returned to the same page. */
+    public static boolean matchesPendingRequest(boolean pending, int requestedPage, int requestId,
+                                                int snapshotPage, int snapshotRequestId) {
+        return pending && requestId > 0 && requestedPage == snapshotPage && requestId == snapshotRequestId;
+    }
 }

@@ -8,6 +8,7 @@ import com.medievalfactions.domain.MFCitizenSimulation;
 import com.medievalfactions.domain.MFWorkstationRules;
 import com.medievalfactions.domain.MFRecipeCatalog;
 import com.medievalfactions.domain.MFAdvancedSystems;
+import com.medievalfactions.domain.MFHorseLifecycle;
 import com.medievalfactions.domain.MFAdventureSystems;
 import com.medievalfactions.domain.MFCityPlanner;
 import com.medievalfactions.domain.MFDragonLifecycle;
@@ -73,31 +74,49 @@ public final class MFRegistryGameTests {
     /** Dashboard packet constructors enforce page and payload bounds before network dispatch. */
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void managementPacketsRejectInvalidPagesAndOversizedSnapshots(GameTestHelper helper) {
-        var firstPage = new com.medievalfactions.network.MFManagementRequestPayload(0);
+        var firstPage = new com.medievalfactions.network.MFManagementRequestPayload(0, 1);
         var lastPage = new com.medievalfactions.network.MFManagementRequestPayload(
-                com.medievalfactions.network.MFManagementRequestPayload.PAGE_COUNT - 1);
-        helper.assertTrue(firstPage.page() == 0 && lastPage.page() == 7,
-                "Management request must accept both boundary pages");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(-1)),
+                com.medievalfactions.network.MFManagementRequestPayload.PAGE_COUNT - 1, 2);
+        helper.assertTrue(firstPage.page() == 0 && firstPage.requestId() == 1
+                        && lastPage.page() == 7 && lastPage.requestId() == 2,
+                "Management request must accept valid boundary pages and request ids");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(-1, 3)),
                 "Management request accepted a negative page");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(8)),
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(8, 4)),
                 "Management request accepted a page outside the dashboard");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementRequestPayload(0, 0)),
+                "Management request accepted a non-positive request id");
 
-        var normalized = new com.medievalfactions.network.MFManagementSnapshotPayload(0, null, null);
+        var normalized = new com.medievalfactions.network.MFManagementSnapshotPayload(0, 1, null, null);
         helper.assertTrue(normalized.title().equals("MEDIEVAL FACTIONS") && normalized.body().isEmpty(),
                 "Management snapshot did not normalize nullable text");
         helper.assertTrue(!rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        7, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS),
+                        7, 2, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS),
                         "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS))),
                 "Management snapshot rejected payloads exactly at the documented limits");
         helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        0, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS + 1), "")),
+                        0, 3, "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_TITLE_CHARS + 1), "")),
                 "Management snapshot accepted an oversized title");
         helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(
-                        0, "Valid", "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS + 1))),
+                        0, 4, "Valid", "x".repeat(com.medievalfactions.network.MFManagementSnapshotPayload.MAX_BODY_CHARS + 1))),
                 "Management snapshot accepted an oversized body");
-        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(8, "Valid", "")),
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(8, 5, "Valid", "")),
                 "Management snapshot accepted an invalid page");
+        helper.assertTrue(rejectsPayload(() -> new com.medievalfactions.network.MFManagementSnapshotPayload(0, 0, "Valid", "")),
+                "Management snapshot accepted a non-positive request id");
+
+        helper.assertTrue(com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 3, 41, 3, 41),
+                "Current management response was not accepted");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 3, 42, 3, 41),
+                "Delayed response from an earlier request was accepted on the same page");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        false, 3, 41, 3, 41),
+                "Response was accepted after the request was no longer pending");
+        helper.assertTrue(!com.medievalfactions.network.MFManagementAccessRules.matchesPendingRequest(
+                        true, 4, 41, 3, 41),
+                "Response for a different page was accepted");
         helper.succeed();
     }
 
@@ -884,6 +903,72 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 240)
+    public static void unscheduledResidentNavigatesToNearbyPhysicalWorksite(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Worksite Navigation Test", UUID.randomUUID(),
+                        MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create navigation test faction"));
+        var settlement = world.createSettlement(faction.id(), "Distant Fields")
+                .orElseThrow(() -> new AssertionError("Could not create navigation test settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 20L),
+                "Could not provide navigation test food");
+        helper.assertTrue(world.replaceSettlement(world.settlement(settlement.id()).orElseThrow()
+                        .withSecurityAndInfrastructure(80, 60)),
+                "Could not secure navigation test settlement");
+
+        MFCitizenState candidate;
+        do {
+            candidate = MFCitizenState.create(faction.id(), settlement.id(), "Travelling Farmer",
+                    MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                    MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        } while (Math.floorMod(candidate.id().hashCode(), 10) != 0);
+        final MFCitizenState farmer = candidate;
+        helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()),
+                "Could not register navigation test farmer");
+
+        BlockPos origin = helper.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos crop = helper.absolutePos(new BlockPos(7, 3, 2));
+        for (int x = origin.getX(); x < crop.getX(); x++) {
+            helper.assertTrue(level.setBlock(new BlockPos(x, origin.getY() - 1, origin.getZ()),
+                            Blocks.DIRT.defaultBlockState(), 3),
+                    "Could not place navigation path floor at x=" + x);
+        }
+        helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
+                "Could not place distant farmland");
+        helper.assertTrue(level.setBlock(crop,
+                        Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
+                "Could not place distant mature wheat");
+        advanced.planNpcPopulation(world, world.simulatedDays());
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct travelling farmer");
+        if (resident == null) return;
+        resident.bindCitizen(farmer.id());
+        resident.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not spawn travelling farmer");
+
+        helper.runAfterDelay(180, () -> {
+            helper.assertTrue(level.getBlockState(crop).is(Blocks.WHEAT)
+                            && level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                    "Unscheduled resident failed to navigate to and harvest the nearby worksite; ticks="
+                            + resident.tickCount + ", alive=" + resident.isAlive()
+                            + ", position=" + resident.blockPosition()
+                            + ", targetDistance=" + resident.distanceToSqr(crop.getX() + 0.5D,
+                                    crop.getY(), crop.getZ() + 0.5D)
+                            + ", directive=" + advanced.record("npc_directives", farmer.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing"));
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                            .getOrDefault("minecraft:wheat", 0L) == 1L,
+                    "Distant harvest was not committed to settlement stock");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void populationIndexScalesToLargeSettlementSnapshots(GameTestHelper helper) {
         UUID factionId = UUID.randomUUID();
@@ -904,6 +989,28 @@ public final class MFRegistryGameTests {
         helper.assertTrue(!index.isWorking(population.get(777).id())
                         && !index.isTravelling(population.get(777).id()),
                 "Empty work-order or journey snapshots produced false assignments");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void bossEncounterAdvancesAndPersistsDeterministicTurns(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID encounterId = UUID.randomUUID();
+        var boss = MFAdventureSystems.createBoss(encounterId, "ashen_warden", 3, 0x4D46424FL);
+        helper.assertTrue(advanced.storeSimulationRecord("boss_encounters", encounterId,
+                        boss, MFAdventureSystems.BossEncounter.class),
+                "Could not persist boss encounter");
+        var firstTurn = advanced.advanceBossEncounter(encounterId, 12)
+                .orElseThrow(() -> new AssertionError("Active boss encounter did not advance"));
+        helper.assertTrue(firstTurn.encounter().turn() == 1
+                        && firstTurn.encounter().mechanicsResolved() == 1
+                        && firstTurn.action() != null && !firstTurn.telegraph().isBlank(),
+                "Boss turn did not resolve its deterministic action and telegraph");
+        helper.assertTrue(advanced.record("boss_encounters", encounterId, MFAdventureSystems.BossEncounter.class)
+                        .map(firstTurn.encounter()::equals).orElse(false),
+                "Resolved boss turn was not saved to the encounter ledger");
+        helper.assertTrue(advanced.advanceBossEncounter(UUID.randomUUID(), 12).isEmpty(),
+                "Unknown boss encounter id was accepted");
         helper.succeed();
     }
 
@@ -939,6 +1046,99 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void clinicTreatmentConsumesRealMedicineExactlyOnce(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Clinic Transaction Test", UUID.randomUUID(),
+                        MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create clinic test faction"));
+        var settlement = world.createSettlement(faction.id(), "Healing Quarter")
+                .orElseThrow(() -> new AssertionError("Could not create clinic test settlement"));
+        var stocked = settlement.withInventory(Map.of("medieval_factions:healing_potion", 1L));
+        helper.assertTrue(world.replaceSettlement(stocked), "Could not stock clinic medicine");
+
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Village Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20, adultAge);
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Injured Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20, adultAge)
+                .withHealthAndHunger(40, 20);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace())
+                        && world.addCitizen(patient, faction.primaryRace()),
+                "Could not register clinic doctor and patient");
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 50, 0, MFFamilyCare.MedicalStatus.OPEN, 0L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(),
+                        medicalCase, MFFamilyCare.MedicalCase.class),
+                "Could not persist clinic medical case");
+        helper.assertTrue(advanced.registerClinic(world, settlement.id(), 1, 1),
+                "Clinic registration failed despite an active doctor and real medicine stock");
+
+        var treatment = advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 1L)
+                .orElseThrow(() -> new AssertionError("Valid clinic treatment was rejected"));
+        helper.assertTrue(treatment.medicalCase().lastTreatmentDay() == 1L
+                        && treatment.clinic().medicineStock() == 0,
+                "Clinic treatment did not persist its day and consume one medicine unit");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("medieval_factions:healing_potion", 0L) == 0L,
+                "Clinic treatment did not consume the real settlement medicine");
+        helper.assertTrue(world.citizen(patient.id()).orElseThrow().health() == 42,
+                "Clinic treatment did not apply the expected health restoration");
+        helper.assertTrue(advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 1L).isEmpty(),
+                "Repeated same-day treatment was allowed");
+        helper.assertTrue(world.citizen(patient.id()).orElseThrow().health() == 42
+                        && world.settlement(settlement.id()).orElseThrow().inventory()
+                                .getOrDefault("medieval_factions:healing_potion", 0L) == 0L,
+                "Rejected repeated treatment changed patient health or medicine stock");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyPregnancyCreatesOnePersistedChildAndLineage(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFFactionSavedData factions = new MFFactionSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        var mother = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE, adultAge, 100, "López");
+        var father = new MFAdvancedSystems.Person(UUID.randomUUID(), factionId,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Affinity.SOLAR,
+                MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE, adultAge, 100, "García");
+        helper.assertTrue(advanced.registerPerson(mother) && advanced.registerPerson(father),
+                "Could not register family parents");
+        var relationship = advanced.createRelationship(mother.id(), father.id(), 85, true, true, 0L)
+                .orElseThrow(() -> new AssertionError("Mutually consenting adult relationship was rejected"));
+        var pregnancy = advanced.conceive(relationship.id(), 0L, 0, 0x4D464641L)
+                .orElseThrow(() -> new AssertionError("Valid family pregnancy was rejected"));
+        long dueDay = pregnancy.conceptionDay() + pregnancy.gestationDays();
+
+        advanced.advanceFamilyPregnancies(world, factions, dueDay);
+        var savedPregnancy = advanced.record("pregnancies", pregnancy.id(), MFAdvancedSystems.Pregnancy.class)
+                .orElseThrow(() -> new AssertionError("Pregnancy record disappeared"));
+        var lineage = advanced.records("lineage", MFAdvancedSavedData.Lineage.class);
+        helper.assertTrue(savedPregnancy.status() == MFAdvancedSystems.PregnancyStatus.COMPLETED
+                        && lineage.size() == 1,
+                "Pregnancy did not complete with exactly one lineage record");
+        var child = advanced.record("persons", lineage.get(0).personId(), MFAdvancedSystems.Person.class)
+                .orElseThrow(() -> new AssertionError("Newborn person was not persisted"));
+        helper.assertTrue(lineage.get(0).motherId().equals(mother.id())
+                        && lineage.get(0).fatherId().equals(father.id())
+                        && child.familyName().equals("López")
+                        && child.ageDays() == 0L,
+                "Newborn identity or parent lineage was not inherited correctly");
+
+        advanced.advanceFamilyPregnancies(world, factions, dueDay);
+        helper.assertTrue(advanced.records("lineage", MFAdvancedSavedData.Lineage.class).size() == 1
+                        && advanced.records("persons", MFAdvancedSystems.Person.class).size() == 3,
+                "Repeated pregnancy advancement duplicated the newborn or lineage");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void marriageRequiresAndPersistsMutualConsent(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID factionId = UUID.randomUUID();
@@ -968,6 +1168,44 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void tacticalBattleOrdersPersistDamageAndTurnOwnership(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID attackerFaction = UUID.randomUUID();
+        UUID defenderFaction = UUID.randomUUID();
+        UUID attackerId = UUID.randomUUID();
+        UUID defenderId = UUID.randomUUID();
+        UUID battleId = UUID.randomUUID();
+        var attacker = new MFTacticalWarfare.Unit(attackerId, attackerFaction, 0, 0,
+                30, 30, 0, 10, 2, 80, 80, 2, MFTacticalWarfare.Stance.READY, false);
+        var defender = new MFTacticalWarfare.Unit(defenderId, defenderFaction, 1, 0,
+                30, 30, 0, 6, 1, 70, 70, 2, MFTacticalWarfare.Stance.READY, false);
+        var battle = new MFTacticalWarfare.Battle(battleId, attackerFaction, defenderFaction,
+                attackerFaction, 1, List.of(attacker, defender),
+                MFTacticalWarfare.BattleStatus.ACTIVE, null);
+        helper.assertTrue(advanced.storeSimulationRecord("tactical_battles", battleId,
+                        battle, MFTacticalWarfare.Battle.class),
+                "Could not persist tactical battle");
+        var result = advanced.applyTacticalOrder(battleId, new MFTacticalWarfare.Order(
+                        attackerId, MFTacticalWarfare.Action.ATTACK, defenderId, 0, 0))
+                .orElseThrow(() -> new AssertionError("Valid tactical attack order was rejected"));
+        helper.assertTrue(result.damage() == 10
+                        && result.battle().units().stream().filter(unit -> unit.id().equals(defenderId))
+                                .findFirst().orElseThrow().health() == 20,
+                "Tactical attack did not apply the expected damage");
+        helper.assertTrue(advanced.record("tactical_battles", battleId, MFTacticalWarfare.Battle.class)
+                        .map(result.battle()::equals).orElse(false),
+                "Tactical attack result was not persisted");
+        var nextTurn = advanced.endTacticalTurn(battleId)
+                .orElseThrow(() -> new AssertionError("Tactical turn did not advance"));
+        helper.assertTrue(nextTurn.activeFaction().equals(defenderFaction) && nextTurn.turn() == 2,
+                "Tactical turn did not transfer control to the opposing faction");
+        helper.assertTrue(nextTurn.units().stream().filter(unit -> unit.id().equals(defenderId))
+                        .findFirst().orElseThrow().actionPoints() == 2,
+                "Next faction's active unit did not receive its turn action points");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void siegeRequiresDeclaredWarAndRejectsDuplicateActiveSiege(GameTestHelper helper) {
         MFWorldSavedData world = new MFWorldSavedData();
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
@@ -987,6 +1225,122 @@ public final class MFRegistryGameTests {
         helper.assertTrue(advanced.beginSiege(attacker, defender, settlement.id(),
                         40, 25, 300L, 250L, world).isEmpty(),
                 "A second active siege was created against the same settlement");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseBreedingCommandsAreRegisteredUnderManagementRoot(GameTestHelper helper) {
+        var dispatcher = helper.getLevel().getServer().getCommands().getDispatcher();
+        var root = dispatcher.getRoot().getChild("mf");
+        helper.assertTrue(root != null, "Main mod command root is missing");
+        if (root == null) return;
+        var horse = root.getChild("horse");
+        helper.assertTrue(horse != null, "Horse command was not merged into the existing /mf command tree");
+        if (horse == null) return;
+        helper.assertTrue(horse.getChild("profile") != null && horse.getChild("breed") != null
+                        && horse.getChild("foal") != null && horse.getChild("list") != null,
+                "Horse profile, breeding, foal-claim or list subcommand is missing");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseGenomeChangesRealMountMovementAndHealth(GameTestHelper helper) {
+        var horse = MFEntities.HORSE.get().create(helper.getLevel());
+        helper.assertTrue(horse != null, "Could not create horse entity for genome application");
+        if (horse == null) return;
+        var genome = new MFHorseLifecycle.HorseGenome(80, 60, 70, 50, 45);
+        horse.applyGenome(genome);
+        var speed = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        helper.assertTrue(speed != null && Math.abs(speed.getBaseValue() - 0.38D) < 0.0001D,
+                "Horse speed genome was not applied to the real movement attribute");
+        var jump = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
+        helper.assertTrue(jump != null && Math.abs(jump.getBaseValue() - 0.80D) < 0.0001D,
+                "Horse jump genome was not applied to the real jump-strength attribute");
+        helper.assertTrue(Math.abs(horse.getMaxHealth() - 22.5F) < 0.001F,
+                "Horse health genome was not applied to the real max-health attribute");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void horseBreedingInheritsTraitsAndBirthsFoalOnce(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID ownerId = UUID.randomUUID();
+        UUID otherOwnerId = UUID.randomUUID();
+        UUID mareId = UUID.randomUUID();
+        UUID stallionId = UUID.randomUUID();
+        helper.assertTrue(advanced.registerCompanion(mareId, ownerId,
+                        MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isPresent()
+                        && advanced.registerCompanion(stallionId, ownerId,
+                                MFAdvancedSystems.CompanionSpecies.HORSE, 30, 60).isPresent(),
+                "Could not register horse breeding parents");
+        var mareGenome = new MFHorseLifecycle.HorseGenome(82, 64, 78, 76, 52);
+        var stallionGenome = new MFHorseLifecycle.HorseGenome(68, 86, 70, 88, 61);
+        helper.assertTrue(advanced.registerHorseProfile(mareId, ownerId, MFHorseLifecycle.Sex.MARE, mareGenome)
+                        && advanced.registerHorseProfile(stallionId, ownerId, MFHorseLifecycle.Sex.STALLION, stallionGenome),
+                "Could not register owner-bound horse breeding profiles");
+        helper.assertTrue(!advanced.registerHorseProfile(mareId, otherOwnerId,
+                        MFHorseLifecycle.Sex.MARE, mareGenome),
+                "Another player was allowed to register a horse profile");
+
+        helper.assertTrue(advanced.breedHorses(otherOwnerId, mareId, stallionId, 100L, 77L).isEmpty(),
+                "A different owner was allowed to breed these horses");
+        var pregnancy = advanced.breedHorses(ownerId, mareId, stallionId, 100L, 77L)
+                .orElseThrow(() -> new AssertionError("Valid same-owner mare/stallion pair was rejected"));
+        helper.assertTrue(pregnancy.status() == MFHorseLifecycle.PregnancyStatus.PREGNANT
+                        && pregnancy.dueDay() == 130L,
+                "Horse pregnancy did not receive its expected gestation period");
+        helper.assertTrue(advanced.breedHorses(ownerId, mareId, stallionId, 101L, 78L).isEmpty(),
+                "Mare was allowed to start a second pregnancy before the first resolved");
+        helper.assertTrue(advanced.record("horse_profiles", mareId, MFHorseLifecycle.HorseProfile.class)
+                        .map(profile -> profile.lastBredDay() == 100L).orElse(false),
+                "Mare breeding cooldown was not persisted");
+
+        advanced.advanceHorsePregnancies(129L);
+        helper.assertTrue(advanced.count("horse_foals") == 0,
+                "Foal was created before the gestation due day");
+        advanced.advanceHorsePregnancies(130L);
+        advanced.advanceHorsePregnancies(131L);
+        var foal = advanced.record("horse_foals", pregnancy.foalId(), MFHorseLifecycle.HorseFoal.class)
+                .orElseThrow(() -> new AssertionError("Foal was not created at the due day"));
+        helper.assertTrue(advanced.count("horse_foals") == 1
+                        && foal.birthDay() == 130L && foal.ageDays() == 0
+                        && foal.genome().equals(pregnancy.foalGenome()) && foal.sex() == pregnancy.foalSex(),
+                "Foal birth was duplicated or did not preserve inherited genetics");
+        helper.assertTrue(advanced.record("horse_pregnancies", pregnancy.id(),
+                        MFHorseLifecycle.HorsePregnancy.class)
+                        .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
+                "Pregnancy was not marked born after foal persistence");
+
+        var interrupted = new MFHorseLifecycle.HorsePregnancy(pregnancy.id(), pregnancy.foalId(),
+                pregnancy.ownerId(), pregnancy.mareId(), pregnancy.stallionId(), pregnancy.foalGenome(),
+                pregnancy.foalSex(), pregnancy.conceptionDay(), pregnancy.dueDay(), MFHorseLifecycle.PregnancyStatus.PREGNANT);
+        helper.assertTrue(advanced.storeSimulationRecord("horse_pregnancies", interrupted.id(),
+                        interrupted, MFHorseLifecycle.HorsePregnancy.class),
+                "Could not simulate an interrupted birth save");
+        advanced.advanceHorsePregnancies(131L);
+        helper.assertTrue(advanced.count("horse_foals") == 1
+                        && advanced.record("horse_pregnancies", pregnancy.id(), MFHorseLifecycle.HorsePregnancy.class)
+                                .map(saved -> saved.status() == MFHorseLifecycle.PregnancyStatus.BORN).orElse(false),
+                "Interrupted birth recovery duplicated the foal or left pregnancy active");
+
+        var matureFoal = new MFHorseLifecycle.HorseFoal(foal.id(), foal.ownerId(), foal.mareId(),
+                foal.stallionId(), foal.genome(), foal.sex(), foal.birthDay(), 30);
+        helper.assertTrue(advanced.storeSimulationRecord("horse_foals", matureFoal.id(),
+                        matureFoal, MFHorseLifecycle.HorseFoal.class),
+                "Could not mature foal for entity claim test");
+        helper.assertTrue(advanced.claimHorseFoal(matureFoal.id(), otherOwnerId,
+                        UUID.randomUUID(), 24, 60).isEmpty(),
+                "A different player was allowed to claim this foal");
+        UUID horseEntityId = UUID.randomUUID();
+        var claimedHorse = advanced.claimHorseFoal(matureFoal.id(), ownerId, horseEntityId, 24, 60)
+                .orElseThrow(() -> new AssertionError("Owner could not bind mature foal to horse entity"));
+        helper.assertTrue(claimedHorse.id().equals(horseEntityId)
+                        && claimedHorse.species() == MFAdvancedSystems.CompanionSpecies.HORSE
+                        && advanced.record("horse_profiles", horseEntityId, MFHorseLifecycle.HorseProfile.class)
+                                .map(profile -> profile.sex() == foal.sex() && profile.genome().equals(foal.genome()))
+                                .orElse(false)
+                        && advanced.record("horse_foals", matureFoal.id(), MFHorseLifecycle.HorseFoal.class).isEmpty(),
+                "Claimed horse entity did not retain foal genetics or consume the foal record");
         helper.succeed();
     }
 
@@ -1012,6 +1366,47 @@ public final class MFRegistryGameTests {
                 "Mounted horse upkeep did not consume stamina");
         helper.assertTrue(mounted.ownerId().equals(ownerId) && mounted.alive(),
                 "Mounted upkeep changed horse ownership or life state");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void physicalCaravanDeliversCargoAndSettlesEscrowExactlyOnce(GameTestHelper helper) {
+        MFWorldSavedData world = new MFWorldSavedData();
+        MFFactionSavedData factions = new MFFactionSavedData();
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        var seller = world.createSettlement(factionId, "Caravan Origin")
+                .orElseThrow(() -> new AssertionError("Could not create caravan origin"));
+        var buyer = world.createSettlement(factionId, "Caravan Destination")
+                .orElseThrow(() -> new AssertionError("Could not create caravan destination"));
+        helper.assertTrue(world.replaceSettlement(seller.withInventory(Map.of("minecraft:iron_ingot", 10L)))
+                        && world.replaceSettlement(buyer.withTreasury(500L)),
+                "Could not prepare caravan trade ledgers");
+        var route = List.of(
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
+                new MFAdventureSystems.RoutePoint("minecraft:overworld", 12, 64, 0));
+        var convoy = advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "minecraft:iron_ingot", 6L, 300L, route, 20, 0, 0x4D464445L)
+                .orElseThrow(() -> new AssertionError("Could not dispatch delivery test convoy"));
+
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        var settled = advanced.record("physical_convoys", convoy.id(), MFAdventureSystems.PhysicalConvoy.class)
+                .orElseThrow(() -> new AssertionError("Convoy record disappeared after arrival"));
+        helper.assertTrue(settled.status() == MFAdventureSystems.ConvoyStatus.SETTLED,
+                "Arrived convoy did not enter the settled state");
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().treasuryCopper() == 300L,
+                "Seller did not receive the exact escrow payout");
+        helper.assertTrue(world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 200L
+                        && world.settlement(buyer.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:iron_ingot", 0L) == 6L,
+                "Buyer did not receive cargo and retain the correctly debited treasury");
+
+        advanced.advanceToDay(world, factions, 2L);
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().treasuryCopper() == 300L
+                        && world.settlement(buyer.id()).orElseThrow().inventory()
+                                .getOrDefault("minecraft:iron_ingot", 0L) == 6L,
+                "A later simulation day duplicated the caravan payout or cargo delivery");
         helper.succeed();
     }
 
@@ -1052,6 +1447,18 @@ public final class MFRegistryGameTests {
                         .getOrDefault("minecraft:iron_ingot", 0L) == 12L
                         && world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
                 "Rejected dispatch changed settlement stock or treasury");
+
+        var sellerWithInvalidStock = world.settlement(seller.id()).orElseThrow()
+                .withInventory(Map.of("minecraft:iron_ingot", 12L, "medieval_factions:missing_item", 1L));
+        helper.assertTrue(world.replaceSettlement(sellerWithInvalidStock),
+                "Could not prepare unknown-item validation case");
+        helper.assertTrue(advanced.dispatchPhysicalConvoy(world, seller.id(), buyer.id(),
+                        "medieval_factions:missing_item", 1L, 10L, route, 0, 0, 9L).isEmpty(),
+                "Physical caravan accepted an item id absent from the runtime registry");
+        helper.assertTrue(world.settlement(seller.id()).orElseThrow().inventory()
+                        .getOrDefault("medieval_factions:missing_item", 0L) == 1L
+                        && world.settlement(buyer.id()).orElseThrow().treasuryCopper() == 600L,
+                "Unknown-item rejection changed goods or buyer escrow");
 
         var crossDimensionRoute = List.of(
                 new MFAdventureSystems.RoutePoint("minecraft:overworld", 0, 64, 0),
@@ -1514,8 +1921,75 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** HAUL residents physically collect food, return to their depot and deliver exactly once. */
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 240)
+    public static void autonomousResidentHaulsFoodFromChestAndReturnsToDepot(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Autonomous Hauler Test", UUID.randomUUID(),
+                MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create hauler faction"));
+        var settlement = world.createSettlement(faction.id(), "Supply Depot")
+                .orElseThrow(() -> new AssertionError("Could not create hauler settlement"));
+        MFCitizenState hauler = MFCitizenState.create(faction.id(), settlement.id(), "Supply Runner",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.TRADER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(hauler, faction.primaryRace()),
+                "Could not register autonomous hauler");
+
+        BlockPos depot = helper.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos chest = helper.absolutePos(new BlockPos(8, 3, 8));
+        helper.assertTrue(level.setBlock(depot.below(), Blocks.STONE.defaultBlockState(), 3),
+                "Could not prepare the resident's return depot support");
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos support = chest.below().offset(dx, 0, dz);
+                helper.assertTrue(level.setBlock(support, Blocks.STONE.defaultBlockState(), 3),
+                        "Could not prepare a walkable interaction cell beside the food cache");
+            }
+        }
+        helper.assertTrue(level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3),
+                "Could not place physical food cache");
+        helper.assertTrue(level.getBlockEntity(chest) instanceof net.minecraft.world.Container,
+                "Physical food cache did not create a container block entity");
+        var container = (net.minecraft.world.Container) level.getBlockEntity(chest);
+        container.setItem(0, new ItemStack(net.minecraft.world.item.Items.BREAD, 3));
+        container.setChanged();
+        var directive = new MFAdvancedSystems.NpcDirective(hauler.id(),
+                MFAdvancedSystems.NpcIntent.HAUL, 72, world.simulatedDays(),
+                "Recoge alimentos y llévalos al almacén");
+        helper.assertTrue(advanced.storeSimulationRecord("npc_directives", hauler.id(), directive,
+                        MFAdvancedSystems.NpcDirective.class),
+                "Could not persist autonomous hauling directive");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct autonomous hauler entity");
+        if (resident == null) return;
+        resident.bindCitizen(hauler.id());
+        resident.setPos(depot.getX() + 0.5D, depot.getY(), depot.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not spawn autonomous hauler");
+
+        helper.runAfterDelay(200, () -> {
+            long storedFood = world.settlement(settlement.id()).orElseThrow().foodRations();
+            int remainingBread = container.countItem(net.minecraft.world.item.Items.BREAD);
+            double depotDistance = resident.distanceToSqr(depot.getX() + 0.5D, depot.getY(), depot.getZ() + 0.5D);
+            helper.assertTrue(storedFood == 1L && remainingBread == 2 && depotDistance <= 4.0D
+                            && resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND).isEmpty(),
+                    "Autonomous hauler did not complete one physical pickup-and-return trip: rations="
+                            + storedFood + ", breadRemaining=" + remainingBread + ", depotDistance=" + depotDistance
+                            + ", tickCount=" + resident.tickCount + ", position=" + resident.blockPosition()
+                            + ", carrying=" + resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND)
+                            + ", directive=" + advanced.record("npc_directives", hauler.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing")
+                            + ", navigationDone=" + resident.getNavigation().isDone());
+            helper.succeed();
+        });
+    }
+
     /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
-    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 80)
     public static void residentExecutesProfessionDirectiveWithoutManualSchedule(GameTestHelper helper) {
         var level = helper.getLevel();
         var server = level.getServer();

@@ -835,4 +835,35 @@ if "animation.guard.plant" not in plant_animation_file.read_text(encoding="utf-8
     raise SystemExit("Failed to install the farmer planting animation.")
 print("Installed idempotent animation.guard.plant clip.")
 
+# Keep the resource validator aligned with request-correlated management snapshots.
+dashboard_validator = project / "tools/validate_assets.py"
+if not dashboard_validator.is_file():
+    raise SystemExit("Management dashboard resource validator is missing.")
+validator_text = dashboard_validator.read_text(encoding="utf-8")
+legacy_request_check = "'PacketDistributor.sendToServer(new MFManagementRequestPayload(safePage))' in client_state,"
+current_request_check = "'PacketDistributor.sendToServer(new MFManagementRequestPayload(safePage, pendingRequestId))' in client_state,"
+if legacy_request_check in validator_text:
+    validator_text = validator_text.replace(legacy_request_check, current_request_check)
+elif current_request_check not in validator_text:
+    raise SystemExit("Management dashboard validator does not recognize request-correlated client payloads.")
+request_id_check = "            'requestId' in request_code and 'requestId' in response_code,\n"
+if request_id_check not in validator_text:
+    page_count_check = "            'PAGE_COUNT = 8' in request_code,\n"
+    if page_count_check not in validator_text:
+        raise SystemExit("Management dashboard validator page-count check was not found.")
+    validator_text = validator_text.replace(page_count_check, page_count_check + request_id_check)
+server_echo_check = "            'payload.requestId()' in server_network,\n"
+if server_echo_check not in validator_text:
+    dashboard_render_check = "            'MFManagementDashboard.render(player, page)' in server_network,\n"
+    if dashboard_render_check not in validator_text:
+        raise SystemExit("Management dashboard validator server-render check was not found.")
+    validator_text = validator_text.replace(dashboard_render_check, server_echo_check + dashboard_render_check)
+client_match_check = "            'MFManagementAccessRules.matchesPendingRequest' in client_state,\n"
+if client_match_check not in validator_text:
+    payload_send_check = "            " + current_request_check + "\n"
+    if payload_send_check not in validator_text:
+        raise SystemExit("Management dashboard validator client request check was not found.")
+    validator_text = validator_text.replace(payload_send_check, payload_send_check + client_match_check)
+dashboard_validator.write_text(validator_text, encoding="utf-8")
+
 print("All CI compile and packaging patches applied successfully.")

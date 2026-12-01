@@ -54,6 +54,9 @@ public final class MFAdvancedSavedData extends SavedData {
             Map.entry("loans", Loan.class),
             Map.entry("sieges", Siege.class),
             Map.entry("companions", Companion.class),
+            Map.entry("horse_profiles", com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class),
+            Map.entry("horse_pregnancies", com.medievalfactions.domain.MFHorseLifecycle.HorsePregnancy.class),
+            Map.entry("horse_foals", com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class),
             Map.entry("persons", Person.class),
             Map.entry("relationships", Relationship.class),
             Map.entry("pregnancies", Pregnancy.class),
@@ -405,6 +408,89 @@ public final class MFAdvancedSavedData extends SavedData {
             }
         }
         return Optional.of(dissolved);
+    }
+
+    /** Registers breeding traits only for a live horse entity owned by the requesting player. */
+    public synchronized boolean registerHorseProfile(UUID horseId, UUID ownerId,
+            com.medievalfactions.domain.MFHorseLifecycle.Sex sex,
+            com.medievalfactions.domain.MFHorseLifecycle.HorseGenome genome) {
+        Companion horse = record("companions", horseId, Companion.class).orElse(null);
+        if (horse == null || !horse.alive() || horse.species() != CompanionSpecies.HORSE
+                || !horse.ownerId().equals(ownerId) || sex == null || genome == null
+                || record("horse_profiles", horseId,
+                        com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class).isPresent()) return false;
+        var profile = new com.medievalfactions.domain.MFHorseLifecycle.HorseProfile(
+                horseId, ownerId, sex, genome, -1L);
+        return storeSimulationRecord("horse_profiles", horseId, profile,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class);
+    }
+
+    /** Creates one owner-bound pregnancy; both parent profiles are placed on a 90-day breeding cooldown. */
+    public synchronized Optional<com.medievalfactions.domain.MFHorseLifecycle.HorsePregnancy> breedHorses(
+            UUID ownerId, UUID mareId, UUID stallionId, long day, long seed) {
+        if (ownerId == null || mareId == null || stallionId == null || mareId.equals(stallionId)
+                || day < 0L || count("horse_pregnancies") >= MAX_RECORDS_PER_BUCKET
+                || count("horse_foals") >= MAX_RECORDS_PER_BUCKET) return Optional.empty();
+        boolean mareAlreadyPregnant = records("horse_pregnancies",
+                com.medievalfactions.domain.MFHorseLifecycle.HorsePregnancy.class).stream()
+                .anyMatch(p -> p.mareId().equals(mareId)
+                        && p.status() == com.medievalfactions.domain.MFHorseLifecycle.PregnancyStatus.PREGNANT);
+        if (mareAlreadyPregnant) return Optional.empty();
+        Companion mare = record("companions", mareId, Companion.class).orElse(null);
+        Companion stallion = record("companions", stallionId, Companion.class).orElse(null);
+        var mareProfile = record("horse_profiles", mareId,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class).orElse(null);
+        var stallionProfile = record("horse_profiles", stallionId,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class).orElse(null);
+        if (mareProfile == null || stallionProfile == null
+                || !mareProfile.ownerId().equals(ownerId) || !stallionProfile.ownerId().equals(ownerId)) return Optional.empty();
+        var pregnancy = com.medievalfactions.domain.MFHorseLifecycle.conceive(
+                mare, stallion, mareProfile, stallionProfile, day, seed);
+        if (pregnancy.isEmpty()) return Optional.empty();
+        put("horse_profiles", mareId, mareProfile.markBred(day));
+        put("horse_profiles", stallionId, stallionProfile.markBred(day));
+        put("horse_pregnancies", pregnancy.get().id(), pregnancy.get());
+        return pregnancy;
+    }
+
+    /** Birth is idempotent: a pregnancy is marked BORN only after its foal record has been stored. */
+    public synchronized void advanceHorsePregnancies(long day) {
+        for (var pregnancy : records("horse_pregnancies",
+                com.medievalfactions.domain.MFHorseLifecycle.HorsePregnancy.class)) {
+            if (pregnancy.status() != com.medievalfactions.domain.MFHorseLifecycle.PregnancyStatus.PREGNANT
+                    || day < pregnancy.dueDay() || count("horse_foals") >= MAX_RECORDS_PER_BUCKET) continue;
+            var foal = com.medievalfactions.domain.MFHorseLifecycle.giveBirth(pregnancy, day);
+            if (foal.isEmpty()) continue;
+            // Recover safely if a save was interrupted after the foal record but before pregnancy completion.
+            if (record("horse_foals", foal.get().id(),
+                    com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class).isEmpty()) {
+                put("horse_foals", foal.get().id(), foal.get());
+            }
+            put("horse_pregnancies", pregnancy.id(), pregnancy.markBorn());
+        }
+    }
+
+    /** Claims a mature foal for its owner and binds the real spawned horse entity to its inherited profile. */
+    public synchronized Optional<Companion> claimHorseFoal(UUID foalId, UUID ownerId, UUID horseEntityId,
+            int maxHealth, int maxStamina) {
+        var foal = record("horse_foals", foalId,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class).orElse(null);
+        if (foal == null || ownerId == null || horseEntityId == null || !foal.ownerId().equals(ownerId)
+                || !foal.mature() || maxHealth < 1 || maxStamina < 1 || maxStamina > 100
+                || record("companions", horseEntityId, Companion.class).isPresent()
+                || record("horse_profiles", horseEntityId,
+                        com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class).isPresent()) return Optional.empty();
+        var companion = registerCompanion(horseEntityId, ownerId, CompanionSpecies.HORSE, maxHealth, maxStamina);
+        if (companion.isEmpty()) return Optional.empty();
+        var profile = new com.medievalfactions.domain.MFHorseLifecycle.HorseProfile(
+                horseEntityId, ownerId, foal.sex(), foal.genome(), -1L);
+        if (!storeSimulationRecord("horse_profiles", horseEntityId, profile,
+                com.medievalfactions.domain.MFHorseLifecycle.HorseProfile.class)) {
+            remove("companions", horseEntityId);
+            return Optional.empty();
+        }
+        remove("horse_foals", foalId);
+        return companion;
     }
 
     /** Registers genetics only for a live, owned dragon already known to the companion system. */
@@ -788,7 +874,10 @@ public final class MFAdvancedSavedData extends SavedData {
         if (world == null || sellerId == null || buyerId == null || sellerId.equals(buyerId) || itemId == null
                 || !itemId.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")
                 || quantity < 1 || escrowCopper < 0 || route == null || route.size() < 2 || route.size() > 4096
-                || escortStrength < 0 || escortStrength > 100 || routeRisk < 0 || routeRisk > 100) return Optional.empty();
+                || escortStrength < 0 || escortStrength > 100 || routeRisk < 0 || routeRisk > 100
+                || count("physical_convoys") >= MAX_RECORDS_PER_BUCKET) return Optional.empty();
+        ResourceLocation itemKey = ResourceLocation.tryParse(itemId);
+        if (itemKey == null || BuiltInRegistries.ITEM.getOptional(itemKey).isEmpty()) return Optional.empty();
         MFSettlementState seller = world.settlement(sellerId).orElse(null);
         MFSettlementState buyer = world.settlement(buyerId).orElse(null);
         if (seller == null || buyer == null || seller.inventory().getOrDefault(itemId, 0L) < quantity
@@ -1131,6 +1220,7 @@ public final class MFAdvancedSavedData extends SavedData {
             advanceCompanionDailyNeeds();
             advanceExpeditions(world);
             advanceSimulationRecords(world, day);
+            advanceHorsePregnancies(day);
             syncNpcFamilyRecords(world);
             advancePregnancies(world, factions, day);
             planNpcPopulation(world, day);
@@ -1228,6 +1318,11 @@ public final class MFAdvancedSavedData extends SavedData {
         for (com.medievalfactions.domain.MFDragonLifecycle.DragonEgg egg : records("dragon_eggs", com.medievalfactions.domain.MFDragonLifecycle.DragonEgg.class)) {
             var next = egg.advanceDay((int)Math.min(Integer.MAX_VALUE, day));
             if (next != egg) put("dragon_eggs", next.id(), next);
+        }
+        for (com.medievalfactions.domain.MFHorseLifecycle.HorseFoal foal : records("horse_foals",
+                com.medievalfactions.domain.MFHorseLifecycle.HorseFoal.class)) {
+            var next = foal.advanceDay();
+            if (next != foal) put("horse_foals", next.id(), next);
         }
         for (com.medievalfactions.domain.MFDragonLifecycle.Hatchling hatchling : records("dragon_hatchlings", com.medievalfactions.domain.MFDragonLifecycle.Hatchling.class)) {
             var next = hatchling.advanceDay();
@@ -1355,6 +1450,11 @@ public final class MFAdvancedSavedData extends SavedData {
                         old.sex(), citizen.ageDays(), citizen.health(), old.familyName()));
             }
         }
+    }
+
+    /** Advances family pregnancies for one authoritative simulated day; repeated calls are idempotent. */
+    public synchronized void advanceFamilyPregnancies(MFWorldSavedData world, MFFactionSavedData factions, long day) {
+        if (day >= 0L) advancePregnancies(world, factions, day);
     }
 
     private void advancePregnancies(MFWorldSavedData world, MFFactionSavedData factions, long day) {

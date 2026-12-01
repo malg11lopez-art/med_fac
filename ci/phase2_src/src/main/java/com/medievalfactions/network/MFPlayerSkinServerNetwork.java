@@ -59,14 +59,14 @@ public final class MFPlayerSkinServerNetwork {
             persistent.putLong(MFManagementAccessRules.LAST_REQUEST_TICK_KEY, now);
 
             if (!MFManagementAccessRules.canViewGlobalDashboard(player.hasPermissions(2))) {
-                PacketDistributor.sendToPlayer(player, new MFManagementSnapshotPayload(page,
+                PacketDistributor.sendToPlayer(player, new MFManagementSnapshotPayload(page, payload.requestId(),
                         "Acceso restringido",
                         "El panel actual muestra datos globales del mundo y requiere permisos de operador (nivel 2)."));
                 return;
             }
             String body = MFManagementDashboard.render(player, page);
             PacketDistributor.sendToPlayer(player,
-                    new MFManagementSnapshotPayload(page, MFManagementDashboard.title(page), body));
+                    new MFManagementSnapshotPayload(page, payload.requestId(), MFManagementDashboard.title(page), body));
         });
     }
 
