@@ -34,6 +34,19 @@ public final class MFRaceGeneticsExtension {
             if (generation < 0 || generation > 10_000) throw new IllegalArgumentException("invalid phenotype generation");
         }
     }
+    /** Fictional inherited susceptibilities; these are not active diagnoses or guaranteed illnesses. */
+    public enum Predisposition {
+        SUNLIGHT_SENSITIVITY, BLOOD_HUNGER, ARCANE_OVERLOAD, AQUATIC_DEHYDRATION
+    }
+
+    public record HereditaryProfile(Set<Predisposition> predispositions) {
+        public HereditaryProfile {
+            predispositions = predispositions == null || predispositions.isEmpty()
+                    ? Set.of()
+                    : Collections.unmodifiableSet(EnumSet.copyOf(predispositions));
+        }
+    }
+
     public enum Trait {
         HEIGHT, BUILD, AGILITY, ENDURANCE, INTELLECT, WILLPOWER,
         EAR_EARLY, NIGHT_VISION, AQUATIC_ADAPTATION, WINGS, HORNS,
@@ -251,6 +264,21 @@ public final class MFRaceGeneticsExtension {
         else stage = LifeStage.ANCIENT;
         return new AgeProfile(ageDays, ageYears, years, lifespanDays, stage,
                 Math.max(0L, lifespanDays - ageDays), progress);
+    }
+
+    /** Derives inherited fantasy predispositions from stable racial and genetic traits. */
+    public static HereditaryProfile hereditaryProfile(Genome genome) {
+        Objects.requireNonNull(genome, "genome");
+        EnumSet<Predisposition> risks = EnumSet.noneOf(Predisposition.class);
+        if (genome.race() == Race.VAMPIRE || genome.race() == Race.UNDEAD)
+            risks.add(Predisposition.SUNLIGHT_SENSITIVITY);
+        if (genome.race() == Race.VAMPIRE)
+            risks.add(Predisposition.BLOOD_HUNGER);
+        if (genome.traits().contains(Trait.MAGIC_SENSITIVITY))
+            risks.add(Predisposition.ARCANE_OVERLOAD);
+        if (genome.traits().contains(Trait.AQUATIC_ADAPTATION))
+            risks.add(Predisposition.AQUATIC_DEHYDRATION);
+        return new HereditaryProfile(risks);
     }
 
     public static int lifespanYears(Race race) { return BLUEPRINTS.get(race).lifespan(); }
