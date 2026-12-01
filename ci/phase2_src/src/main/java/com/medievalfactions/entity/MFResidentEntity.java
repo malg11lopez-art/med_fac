@@ -40,6 +40,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private long lastResourceWorkTick = -1L;
     private long lastProfessionWorkTick = -1L;
     private BlockPos autonomousWorkTarget;
+    private com.medievalfactions.domain.MFAdvancedSystems.NpcIntent autonomousWorkTargetIntent;
     private long lastAutonomousWorkSearchTick = -1L;
     private long autonomousWorkSearchNotBeforeTick = -1L;
 
@@ -262,6 +263,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 != com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.WORK
                 && directive.intent() != com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.CONTINUE_WORK
                 && directive.intent() != com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.HAUL)) {
+            autonomousWorkTarget = null;
+            autonomousWorkTargetIntent = null;
             return origin;
         }
         long now = level.getGameTime();
@@ -271,13 +274,15 @@ public final class MFResidentEntity extends MFAnimatedMob {
             autonomousWorkSearchNotBeforeTick = now + Math.floorMod(citizen.id().hashCode(), 10) * 10L;
         }
         if (now < autonomousWorkSearchNotBeforeTick) return origin;
-        boolean refresh = autonomousWorkTarget == null || !level.hasChunkAt(autonomousWorkTarget)
+        boolean refresh = autonomousWorkTarget == null || autonomousWorkTargetIntent != directive.intent()
+                || !level.hasChunkAt(autonomousWorkTarget)
                 || lastAutonomousWorkSearchTick < 0L || now < lastAutonomousWorkSearchTick
                 || now - lastAutonomousWorkSearchTick >= 100L;
         if (refresh) {
             autonomousWorkTarget = directive.intent() == com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.HAUL
                     ? findFoodCache(level, origin) : findAutonomousWorksite(level, worldData, citizen, origin);
             lastAutonomousWorkSearchTick = now;
+            autonomousWorkTargetIntent = directive.intent();
         }
         return autonomousWorkTarget == null ? origin : autonomousWorkTarget;
     }
