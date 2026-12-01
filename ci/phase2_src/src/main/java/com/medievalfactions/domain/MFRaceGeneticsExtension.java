@@ -255,15 +255,38 @@ public final class MFRaceGeneticsExtension {
         }
         long lifespanDays = years * 365L;
         double progress = ageDays * 100.0D / lifespanDays;
+        double maturityYears = maturityYears(race);
         LifeStage stage;
-        if (progress < 2.0D) stage = LifeStage.INFANT;
-        else if (progress < 12.0D) stage = LifeStage.CHILD;
-        else if (progress < 18.0D) stage = LifeStage.YOUTH;
+        if (ageYears < 2.0D) stage = LifeStage.INFANT;
+        else if (ageYears < 12.0D) stage = LifeStage.CHILD;
+        else if (ageYears < maturityYears) stage = LifeStage.YOUTH;
         else if (progress < 75.0D) stage = LifeStage.ADULT;
         else if (progress <= 100.0D) stage = LifeStage.ELDER;
         else stage = LifeStage.ANCIENT;
         return new AgeProfile(ageDays, ageYears, years, lifespanDays, stage,
                 Math.max(0L, lifespanDays - ageDays), progress);
+    }
+
+    /** Age at which a race reaches biological adulthood in simulated calendar years. */
+    public static double maturityYears(Race race) {
+        return switch (Objects.requireNonNull(race, "race")) {
+            case HUMAN -> 18.0D;
+            case ELF -> 40.0D;
+            case DWARF -> 30.0D;
+            case ORC -> 16.0D;
+            case BEASTFOLK -> 18.0D;
+            case GOBLIN -> 14.0D;
+            case DRACONIC -> 60.0D;
+            case VAMPIRE -> 25.0D;
+            case UNDEAD -> 0.0D;
+            case FAE -> 50.0D;
+            case CELESTIAL -> 80.0D;
+            case DEMON -> 60.0D;
+            case SIRENID -> 25.0D;
+            case CENTAUR -> 20.0D;
+            case GIANT -> 35.0D;
+            case HARPY -> 18.0D;
+        };
     }
 
     /** Derives inherited fantasy predispositions from stable racial and genetic traits. */
