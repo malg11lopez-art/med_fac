@@ -188,6 +188,24 @@ public final class MFManagementDashboard {
                 .append(" | matrimonios: ").append(data.count("marriages"))
                 .append(" | gestaciones: ").append(data.count("pregnancies"))
                 .append(" | linajes: ").append(data.count("lineage")).append('\n');
+        List<MFAdvancedSavedData.Lineage> visualLineages = data.records("lineage", MFAdvancedSavedData.Lineage.class);
+        long phenotyped = visualLineages.stream().filter(lineage -> lineage.phenotype() != null).count();
+        out.append("Genética: ").append(visualLineages.stream().filter(lineage -> lineage.genome() != null).count())
+                .append(" genomas | ").append(phenotyped).append(" fenotipos registrados").append('\n');
+        visualLineages.stream().filter(lineage -> lineage.phenotype() != null).limit(5).forEach(lineage -> {
+            var look = lineage.phenotype();
+            var genome = lineage.genome();
+            out.append("Apariencia ").append(lineage.personId().toString(), 0, 8)
+                    .append(" | ").append(genome == null ? "raza desconocida" : genome.race())
+                    .append(" | ").append(look.heightCm()).append(" cm | ").append(look.build())
+                    .append(" | ojos ").append(look.eyes()).append(" | pelo ").append(look.hair())
+                    .append(" | piel ").append(look.skin());
+            if (look.wings()) out.append(" | alas");
+            if (look.horns()) out.append(" | cuernos");
+            if (look.scales()) out.append(" | escamas");
+            if (look.fur()) out.append(" | pelaje");
+            out.append('\n');
+        });
         out.append("Medicina: ").append(data.count("medical_cases"))
                 .append(" casos | clínicas ").append(data.count("clinics")).append('\n');
         for (MFFamilyCare.Marriage marriage : data.records("marriages", MFFamilyCare.Marriage.class).stream().limit(6).toList()) {
