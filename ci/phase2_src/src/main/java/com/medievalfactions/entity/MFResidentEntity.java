@@ -39,6 +39,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private long lastMealTick = -1L;
     private long lastResourceWorkTick = -1L;
     private long lastProfessionWorkTick = -1L;
+    private long lastHaulDay = -1L;
     private BlockPos autonomousWorkTarget;
     private com.medievalfactions.domain.MFAdvancedSystems.NpcIntent autonomousWorkTargetIntent;
     private long lastAutonomousWorkSearchTick = -1L;
@@ -460,6 +461,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private String performSupplyHaul(ServerLevel level, MFWorldSavedData worldData,
                                      MFCitizenState citizen, BlockPos standingPosition) {
         if (level == null || worldData == null || citizen == null || standingPosition == null) return null;
+        long haulDay = worldData.simulatedDays();
+        if (lastHaulDay == haulDay) return null;
         long now = level.getGameTime();
         if (lastProfessionWorkTick >= 0L && now >= lastProfessionWorkTick
                 && now - lastProfessionWorkTick < 40L) return null;
@@ -480,6 +483,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 }
                 container.setChanged();
                 lastProfessionWorkTick = now;
+                lastHaulDay = haulDay;
                 level.playSound(null, candidate, net.minecraft.sounds.SoundEvents.ITEM_PICKUP,
                         net.minecraft.sounds.SoundSource.NEUTRAL, 0.45F,
                         0.92F + level.random.nextFloat() * 0.16F);
@@ -834,6 +838,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
         tag.putLong("mf_last_meal_tick", lastMealTick);
         tag.putLong("mf_last_resource_work_tick", lastResourceWorkTick);
         tag.putLong("mf_last_profession_work_tick", lastProfessionWorkTick);
+        tag.putLong("mf_last_haul_day", lastHaulDay);
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
@@ -856,5 +861,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 ? tag.getLong("mf_last_resource_work_tick") : -1L;
         lastProfessionWorkTick = tag.contains("mf_last_profession_work_tick", net.minecraft.nbt.Tag.TAG_LONG)
                 ? tag.getLong("mf_last_profession_work_tick") : -1L;
+        lastHaulDay = tag.contains("mf_last_haul_day", net.minecraft.nbt.Tag.TAG_LONG)
+                ? tag.getLong("mf_last_haul_day") : -1L;
     }
 }
