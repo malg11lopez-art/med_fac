@@ -1942,9 +1942,15 @@ public final class MFRegistryGameTests {
 
         BlockPos depot = helper.absolutePos(new BlockPos(2, 3, 2));
         BlockPos chest = helper.absolutePos(new BlockPos(8, 3, 8));
-        helper.assertTrue(level.setBlock(depot.below(), Blocks.STONE.defaultBlockState(), 3)
-                        && level.setBlock(chest.below(), Blocks.STONE.defaultBlockState(), 3),
-                "Could not prepare physical hauling route supports");
+        helper.assertTrue(level.setBlock(depot.below(), Blocks.STONE.defaultBlockState(), 3),
+                "Could not prepare the resident's return depot support");
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos support = chest.below().offset(dx, 0, dz);
+                helper.assertTrue(level.setBlock(support, Blocks.STONE.defaultBlockState(), 3),
+                        "Could not prepare a walkable interaction cell beside the food cache");
+            }
+        }
         helper.assertTrue(level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3),
                 "Could not place physical food cache");
         helper.assertTrue(level.getBlockEntity(chest) instanceof net.minecraft.world.Container,
@@ -1975,7 +1981,10 @@ public final class MFRegistryGameTests {
                     "Autonomous hauler did not complete one physical pickup-and-return trip: rations="
                             + storedFood + ", breadRemaining=" + remainingBread + ", depotDistance=" + depotDistance
                             + ", tickCount=" + resident.tickCount + ", position=" + resident.blockPosition()
-                            + ", carrying=" + resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND));
+                            + ", carrying=" + resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND)
+                            + ", directive=" + advanced.record("npc_directives", hauler.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing")
+                            + ", navigationDone=" + resident.getNavigation().isDone());
             helper.succeed();
         });
     }
