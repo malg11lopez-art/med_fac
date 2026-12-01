@@ -121,15 +121,12 @@ race_test_target.parent.mkdir(parents=True, exist_ok=True)
 if not race_test_overlay.is_file():
     raise SystemExit("Missing racial genetics self-test overlay")
 race_test_target.write_text(race_test_overlay.read_text(encoding="utf-8"), encoding="utf-8")
-domain_test_script = project / "tools/run_domain_tests.sh"
-domain_test_text = domain_test_script.read_text(encoding="utf-8")
-if "MFRaceGeneticsExtension.java" not in domain_test_text:
-    source_anchor = '  "$ROOT/src/main/java/com/medievalfactions/domain/MFServerRuntimeScheduler.java" \\\\n'
-    if source_anchor not in domain_test_text:
-        raise SystemExit("Could not locate domain test source list for racial genetics")
-    domain_test_text = domain_test_text.replace(source_anchor, source_anchor + '  "$ROOT/src/main/java/com/medievalfactions/domain/MFRaceGeneticsExtension.java" \\\\n  "$ROOT/tools/MFRaceGeneticsSelfTest.java" \\\\n', 1)
-    domain_test_text += '\\njava -ea -cp "$OUT" com.medievalfactions.tools.MFRaceGeneticsSelfTest\\n'
-    domain_test_script.write_text(domain_test_text, encoding="utf-8")
+domain_test_overlay = Path(__file__).resolve().parent / "phase2_src/tools/run_domain_tests.sh"
+domain_test_target = project / "tools/run_domain_tests.sh"
+if not domain_test_overlay.is_file():
+    raise SystemExit("Missing domain test runner overlay")
+domain_test_target.write_text(domain_test_overlay.read_text(encoding="utf-8"), encoding="utf-8")
+print("Installed domain test runner with racial genetics coverage")
 print("Registered racial genetics self-test in canonical archive build")
 
 
