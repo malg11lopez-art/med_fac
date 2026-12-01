@@ -1935,7 +1935,7 @@ public final class MFRegistryGameTests {
         var settlement = world.createSettlement(faction.id(), "Supply Depot")
                 .orElseThrow(() -> new AssertionError("Could not create hauler settlement"));
         MFCitizenState hauler = MFCitizenState.create(faction.id(), settlement.id(), "Supply Runner",
-                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.MERCHANT, 0L, 20,
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.TRADER, 0L, 20,
                 MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
         helper.assertTrue(world.addCitizen(hauler, faction.primaryRace()),
                 "Could not register autonomous hauler");
