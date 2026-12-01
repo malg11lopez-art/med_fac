@@ -15,6 +15,22 @@ public final class MFRaceGeneticsSelfTest {
                     +g.stats().intellect()+g.stats().willpower()+g.stats().charisma();
             check(budget>=570 && budget<=630,"racial stat budget "+race+" = "+budget);
             check(g.resistances().values().stream().allMatch(v->v>=0&&v<=30),"bounded resistance "+race);
+            var look=MFRaceGeneticsExtension.founderPhenotype(race,123L);
+            check(look.heightCm()>=90&&look.heightCm()<=260,"founder phenotype height "+race);
+            check(look.buildIndex()>=70&&look.buildIndex()<=130,"founder phenotype build "+race);
+            check(look.equals(MFRaceGeneticsExtension.founderPhenotype(race,123L)),
+                    "founder phenotype is deterministic "+race);
+            check(look.wings()==(race==MFRaceGeneticsExtension.Race.FAE
+                    || race==MFRaceGeneticsExtension.Race.CELESTIAL
+                    || race==MFRaceGeneticsExtension.Race.HARPY),"racial wings "+race);
+            check(look.horns()==(race==MFRaceGeneticsExtension.Race.DEMON),"racial horns "+race);
+            check(look.scales()==(race==MFRaceGeneticsExtension.Race.DRACONIC),"racial scales "+race);
+            check(look.fur()==(race==MFRaceGeneticsExtension.Race.BEASTFOLK),"racial fur "+race);
+            if(race==MFRaceGeneticsExtension.Race.UNDEAD)
+                check(look.skin()==MFRaceGeneticsExtension.SkinTone.ASHEN,"undead ashen skin");
+            if(race==MFRaceGeneticsExtension.Race.SIRENID)
+                check(look.skin()==MFRaceGeneticsExtension.SkinTone.AZURE,"sirenid azure skin");
+
             if (race != MFRaceGeneticsExtension.Race.UNDEAD) {
                 double maturity = MFRaceGeneticsExtension.maturityYears(race);
                 check(maturity > 0.0D, "positive biological maturity age " + race);
