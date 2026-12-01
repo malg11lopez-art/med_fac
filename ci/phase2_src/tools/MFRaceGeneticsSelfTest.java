@@ -15,6 +15,13 @@ public final class MFRaceGeneticsSelfTest {
                     +g.stats().intellect()+g.stats().willpower()+g.stats().charisma();
             check(budget>=570 && budget<=630,"racial stat budget "+race+" = "+budget);
             check(g.resistances().values().stream().allMatch(v->v>=0&&v<=30),"bounded resistance "+race);
+            if (race != MFRaceGeneticsExtension.Race.UNDEAD) {
+                double maturity = MFRaceGeneticsExtension.maturityYears(race);
+                check(maturity > 0.0D, "positive biological maturity age " + race);
+                check(MFRaceGeneticsExtension.ageProfile(race, (long)(maturity * 365.0D))
+                        .stage() == MFRaceGeneticsExtension.LifeStage.ADULT,
+                        "race reaches adulthood at its configured maturity age " + race);
+            }
         }
         var a=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.ELF,
                 MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.SOLAR,1);
