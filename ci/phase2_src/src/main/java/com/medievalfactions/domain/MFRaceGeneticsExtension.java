@@ -17,6 +17,23 @@ public final class MFRaceGeneticsExtension {
     public enum Sex { FEMALE, MALE, INTERSEX }
     public enum Element { FIRE, WATER, EARTH, AIR, LIGHT, SHADOW }
     public enum Faction { SOLAR, LUNAR, NEUTRAL }
+    public enum HairColor { BLACK, BROWN, BLOND, RED, WHITE, SILVER, BLUE, GREEN }
+    public enum EyeColor { BROWN, BLUE, GREEN, GREY, AMBER, VIOLET, RED, GOLD }
+    public enum SkinTone { PALE, FAIR, OLIVE, TAN, BROWN, DARK, ASHEN, AZURE, EMERALD, CRIMSON }
+    public enum Build { SLENDER, LEAN, AVERAGE, ATHLETIC, STOUT, MUSCULAR, HEAVY }
+
+    /** Immutable visual phenotype; values are presentation data, not combat statistics. */
+    public record Phenotype(int heightCm, int buildIndex, HairColor hair, EyeColor eyes,
+                            SkinTone skin, Build build, boolean wings, boolean horns,
+                            boolean scales, boolean fur, int generation) {
+        public Phenotype {
+            if (heightCm < 90 || heightCm > 260) throw new IllegalArgumentException("height outside 90..260 cm");
+            if (buildIndex < 70 || buildIndex > 130) throw new IllegalArgumentException("build index outside 70..130");
+            Objects.requireNonNull(hair); Objects.requireNonNull(eyes);
+            Objects.requireNonNull(skin); Objects.requireNonNull(build);
+            if (generation < 0 || generation > 10_000) throw new IllegalArgumentException("invalid phenotype generation");
+        }
+    }
     public enum Trait {
         HEIGHT, BUILD, AGILITY, ENDURANCE, INTELLECT, WILLPOWER,
         EAR_EARLY, NIGHT_VISION, AQUATIC_ADAPTATION, WINGS, HORNS,
@@ -85,6 +102,58 @@ public final class MFRaceGeneticsExtension {
         EnumMap<Element,Integer> resist = new EnumMap<>(Element.class);
         b.resistance().forEach((e,v) -> resist.put(e,v));
         return new Genome(race,sex,affinity,b.stats(),resist,b.traits(),null,null,0);
+    }
+
+    /** Stable race-aware founder appearance; the seed must come from a server-side identity. */
+    public static Phenotype founderPhenotype(Race race, long seed) {
+        Objects.requireNonNull(race);
+        Random random = new Random(seed ^ 0x4D465048454E4FL);
+        int[] height = switch (race) {
+            case DWARF, GOBLIN, FAE -> new int[]{105, 155};
+            case GIANT -> new int[]{205, 260};
+            case CENTAUR, DRACONIC -> new int[]{165, 220};
+            default -> new int[]{145, 205};
+        };
+        int heightCm = height[0] + random.nextInt(height[1] - height[0] + 1);
+        int buildIndex = 85 + random.nextInt(31);
+        HairColor hair = HairColor.values()[random.nextInt(HairColor.values().length)];
+        EyeColor eyes = EyeColor.values()[random.nextInt(EyeColor.values().length)];
+        SkinTone skin = switch (race) {
+            case UNDEAD -> SkinTone.ASHEN;
+            case DRACONIC -> random.nextBoolean() ? SkinTone.CRIMSON : SkinTone.EMERALD;
+            case CELESTIAL -> SkinTone.PALE;
+            case DEMON -> SkinTone.CRIMSON;
+            case SIRENID -> SkinTone.AZURE;
+            default -> new SkinTone[]{SkinTone.PALE,SkinTone.FAIR,SkinTone.OLIVE,SkinTone.TAN,SkinTone.BROWN,SkinTone.DARK}[random.nextInt(6)];
+        };
+        Build body = Build.values()[Math.min(Build.values().length - 1, Math.max(0, (buildIndex - 70) / 10))];
+        boolean wings = race == Race.FAE || race == Race.CELESTIAL || race == Race.HARPY;
+        boolean horns = race == Race.DEMON;
+        boolean scales = race == Race.DRACONIC;
+        boolean fur = race == Race.BEASTFOLK;
+        return new Phenotype(heightCm, buildIndex, hair, eyes, skin, body, wings, horns, scales, fur, 0);
+    }
+
+    /** Parent-derived appearance with bounded variation and mandatory racial anatomy. */
+    public static Phenotype inheritPhenotype(Phenotype mother, Phenotype father, Race race, long seed) {
+        if (mother == null || father == null || race == null) throw new IllegalArgumentException("Both parental phenotypes and race are required");
+        Random random = new Random(seed ^ 0x5048454E4F545950L);
+        int height = clamp((mother.heightCm() + father.heightCm()) / 2 + random.nextInt(13) - 6, 90, 260);
+        int buildIndex = clamp((mother.buildIndex() + father.buildIndex()) / 2 + random.nextInt(11) - 5, 70, 130);
+        HairColor hair = random.nextBoolean() ? mother.hair() : father.hair();
+        EyeColor eyes = random.nextBoolean() ? mother.eyes() : father.eyes();
+        SkinTone skin = random.nextBoolean() ? mother.skin() : father.skin();
+        Build body = Build.values()[Math.min(Build.values().length - 1, Math.max(0, (buildIndex - 70) / 10))];
+        boolean wings = race == Race.FAE || race == Race.CELESTIAL || race == Race.HARPY
+                || (mother.wings() && father.wings()) || ((mother.wings() || father.wings()) && random.nextBoolean());
+        boolean horns = race == Race.DEMON || (mother.horns() && father.horns())
+                || ((mother.horns() || father.horns()) && random.nextBoolean());
+        boolean scales = race == Race.DRACONIC || (mother.scales() && father.scales())
+                || ((mother.scales() || father.scales()) && random.nextBoolean());
+        boolean fur = race == Race.BEASTFOLK || (mother.fur() && father.fur())
+                || ((mother.fur() || father.fur()) && random.nextBoolean());
+        return new Phenotype(height, buildIndex, hair, eyes, skin, body, wings, horns, scales, fur,
+                Math.max(mother.generation(), father.generation()) + 1);
     }
 
     /** Compatibility is explicit: undead are created by transformation, never biological conception. */
