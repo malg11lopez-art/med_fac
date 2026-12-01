@@ -1353,7 +1353,6 @@ public final class MFAdvancedSavedData extends SavedData {
     /** Creates a stable founder genome for legacy citizens and keeps it in the existing lineage bucket. */
     private MFRaceGeneticsExtension.Genome ensurePersonGenome(Person person) {
         Lineage existing = record("lineage", person.id(), Lineage.class).orElse(null);
-        if (existing != null && existing.genome() != null) return existing.genome();
         long seed = person.id().getMostSignificantBits() ^ person.id().getLeastSignificantBits();
         MFRaceGeneticsExtension.Race race = geneticsRace(person.race().name());
         MFRaceGeneticsExtension.Sex sex = geneticsSex(person.sex().name());
@@ -1361,11 +1360,16 @@ public final class MFAdvancedSavedData extends SavedData {
                 ? MFRaceGeneticsExtension.Faction.SOLAR
                 : person.affinity().name().equals("LUNAR")
                     ? MFRaceGeneticsExtension.Faction.LUNAR : MFRaceGeneticsExtension.Faction.NEUTRAL;
-        var genome = MFRaceGeneticsExtension.founder(race, sex, affinity, seed);
-        String familyName = existing == null ? person.familyName() : existing.familyName();
-        UUID motherId = existing == null ? null : existing.motherId();
-        UUID fatherId = existing == null ? null : existing.fatherId();
-        put("lineage", person.id(), new Lineage(person.id(), motherId, fatherId, familyName, genome));
+        var genome = existing != null && existing.genome() != null ? existing.genome()
+                : MFRaceGeneticsExtension.founder(race, sex, affinity, seed);
+        var phenotype = existing != null && existing.phenotype() != null ? existing.phenotype()
+                : MFRaceGeneticsExtension.founderPhenotype(genome.race(), seed);
+        if (existing == null || existing.genome() == null || existing.phenotype() == null) {
+            String familyName = existing == null ? person.familyName() : existing.familyName();
+            UUID motherId = existing == null ? null : existing.motherId();
+            UUID fatherId = existing == null ? null : existing.fatherId();
+            put("lineage", person.id(), new Lineage(person.id(), motherId, fatherId, familyName, genome, phenotype));
+        }
         return genome;
     }
 
@@ -1404,13 +1408,29 @@ public final class MFAdvancedSavedData extends SavedData {
         return record("lineage", citizenId, Lineage.class).map(Lineage::genome);
     }
 
+    public synchronized Optional<MFRaceGeneticsExtension.Phenotype> citizenPhenotype(UUID citizenId) {
+        return record("lineage", citizenId, Lineage.class).map(Lineage::phenotype);
+    }
+
     public synchronized boolean saveCitizenGenome(UUID citizenId, MFRaceGeneticsExtension.Genome genome) {
         if (citizenId == null || genome == null) return false;
         Lineage existing = record("lineage", citizenId, Lineage.class).orElse(null);
         put("lineage", citizenId, new Lineage(citizenId,
                 existing == null ? genome.mother() : existing.motherId(),
                 existing == null ? genome.father() : existing.fatherId(),
-                existing == null ? "" : existing.familyName(), genome));
+                existing == null ? "" : existing.familyName(), genome,
+                existing == null ? null : existing.phenotype()));
+        return true;
+    }
+
+    public synchronized boolean saveCitizenPhenotype(UUID citizenId, MFRaceGeneticsExtension.Phenotype phenotype) {
+        if (citizenId == null || phenotype == null) return false;
+        Lineage existing = record("lineage", citizenId, Lineage.class).orElse(null);
+        put("lineage", citizenId, new Lineage(citizenId,
+                existing == null ? null : existing.motherId(),
+                existing == null ? null : existing.fatherId(),
+                existing == null ? "" : existing.familyName(),
+                existing == null ? null : existing.genome(), phenotype));
         return true;
     }
 
@@ -1432,8 +1452,13 @@ public final class MFAdvancedSavedData extends SavedData {
                     pregnancy.motherId(), pregnancy.fatherId(), geneticsSex(child.sex().name()), geneticsSeed)
                     .orElseGet(() -> MFRaceGeneticsExtension.founder(geneticsRace(child.race().name()),
                             geneticsSex(child.sex().name()), MFRaceGeneticsExtension.Faction.NEUTRAL, geneticsSeed));
+            var motherAppearance = mother == null ? null : citizenPhenotype(mother.id()).orElse(null);
+            var fatherAppearance = father == null ? null : citizenPhenotype(father.id()).orElse(null);
+            var inheritedAppearance = motherAppearance != null && fatherAppearance != null
+                    ? MFRaceGeneticsExtension.inheritPhenotype(motherAppearance, fatherAppearance, inheritedGenome.race(), geneticsSeed)
+                    : MFRaceGeneticsExtension.founderPhenotype(inheritedGenome.race(), geneticsSeed);
             put("lineage", child.id(), new Lineage(child.id(), pregnancy.motherId(), pregnancy.fatherId(),
-                    birth.get().inheritedFamilyName(), inheritedGenome));
+                    birth.get().inheritedFamilyName(), inheritedGenome, inheritedAppearance));
             // When the mother is a registered citizen, add the baby to her settlement as a dependent NPC.
             MFCitizenState motherCitizen = index.citizen(mother.id()).orElse(null);
             if (motherCitizen != null) {
@@ -1447,9 +1472,14 @@ public final class MFAdvancedSavedData extends SavedData {
     }
 
     public record Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName,
-                          MFRaceGeneticsExtension.Genome genome) {
+                          MFRaceGeneticsExtension.Genome genome,
+                          MFRaceGeneticsExtension.Phenotype phenotype) {
         public Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName) {
-            this(personId, motherId, fatherId, familyName, null);
+            this(personId, motherId, fatherId, familyName, null, null);
+        }
+        public Lineage(UUID personId, UUID motherId, UUID fatherId, String familyName,
+                       MFRaceGeneticsExtension.Genome genome) {
+            this(personId, motherId, fatherId, familyName, genome, null);
         }
     }
 
