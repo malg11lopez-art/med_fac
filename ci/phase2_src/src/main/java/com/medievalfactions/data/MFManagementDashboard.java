@@ -221,11 +221,13 @@ public final class MFManagementDashboard {
         out.append("ÁRBOL GENEALÓGICO (registros recientes)\n");
         visualLineages.stream().filter(lineage -> lineage.motherId() != null || lineage.fatherId() != null)
                 .limit(8).forEach(lineage -> {
-                    out.append(lineage.personId().toString(), 0, 8).append(" <- madre ")
-                            .append(lineage.motherId() == null ? "—" : lineage.motherId().toString().substring(0, 8))
+                    out.append(population.stream().filter(citizen -> citizen.id().equals(lineage.personId()))
+                                    .map(MFCitizenState::name).findFirst().orElse(lineage.personId().toString().substring(0, 8)))
+                            .append(" <- madre ")
+                            .append(parentDisplayName(population, lineage.motherId()))
                             .append(" / padre ")
-                            .append(lineage.fatherId() == null ? "—" : lineage.fatherId().toString().substring(0, 8))
-                            .append(" | ").append(lineage.familyName()).append('\n');
+                            .append(parentDisplayName(population, lineage.fatherId()))
+                            .append(" | ").append(lineage.familyName() == null ? "" : lineage.familyName()).append('\n');
                 });
         out.append("Etapas vitales: ");
         for (MFRaceGeneticsExtension.LifeStage stage : MFRaceGeneticsExtension.LifeStage.values()) {
@@ -255,6 +257,12 @@ public final class MFManagementDashboard {
             out.append(medical.condition()).append(" | gravedad ").append(medical.severity())
                     .append(" | infección ").append(medical.infection()).append(" | ").append(medical.status()).append('\n');
         }
+    }
+
+    private static String parentDisplayName(List<MFCitizenState> population, java.util.UUID parentId) {
+        if (parentId == null) return "—";
+        return population.stream().filter(citizen -> citizen.id().equals(parentId))
+                .map(MFCitizenState::name).findFirst().orElse(parentId.toString().substring(0, 8));
     }
 
     private static void adventures(StringBuilder out, MFAdvancedSavedData data) {
