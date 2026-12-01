@@ -1922,6 +1922,62 @@ public final class MFRegistryGameTests {
     }
 
     /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
+    /** HAUL residents must fetch a real edible stack from a loaded chest and credit settlement rations once. */
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 180)
+    public static void autonomousResidentHaulsFoodFromChestIntoSettlement(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Autonomous Hauler Test", UUID.randomUUID(),
+                MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create hauler faction"));
+        var settlement = world.createSettlement(faction.id(), "Supply Depot")
+                .orElseThrow(() -> new AssertionError("Could not create hauler settlement"));
+        MFCitizenState hauler = MFCitizenState.create(faction.id(), settlement.id(), "Supply Runner",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.MERCHANT, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(hauler, faction.primaryRace()),
+                "Could not register autonomous hauler");
+
+        BlockPos chest = helper.absolutePos(new BlockPos(4, 3, 4));
+        helper.assertTrue(level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3),
+                "Could not place physical food cache");
+        helper.assertTrue(level.getBlockEntity(chest) instanceof net.minecraft.world.Container,
+                "Physical food cache did not create a container block entity");
+        var container = (net.minecraft.world.Container) level.getBlockEntity(chest);
+        container.setItem(0, new ItemStack(net.minecraft.world.item.Items.BREAD, 3));
+        container.setChanged();
+        var directive = new MFAdvancedSystems.NpcDirective(hauler.id(),
+                MFAdvancedSystems.NpcIntent.HAUL, 72, world.simulatedDays(),
+                "Recoge alimentos para el asentamiento");
+        helper.assertTrue(advanced.storeSimulationRecord("npc_directives", hauler.id(), directive,
+                        MFAdvancedSystems.NpcDirective.class),
+                "Could not persist autonomous hauling directive");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct autonomous hauler entity");
+        if (resident == null) return;
+        resident.bindCitizen(hauler.id());
+        resident.setPos(chest.getX() + 0.5D, chest.getY() + 1.0D, chest.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not spawn autonomous hauler");
+
+        helper.runAfterDelay(130, () -> {
+            long storedFood = world.settlement(settlement.id()).orElseThrow().foodRations();
+            int remainingBread = container.countItem(net.minecraft.world.item.Items.BREAD);
+            helper.assertTrue(storedFood == 1L && remainingBread == 2,
+                    "Autonomous hauler did not transfer exactly one bread into settlement food: rations="
+                            + storedFood + ", breadRemaining=" + remainingBread
+                            + ", tickCount=" + resident.tickCount + ", position=" + resident.blockPosition()
+                            + ", directive=" + advanced.record("npc_directives", hauler.id(),
+                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing"));
+            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().foodRations() == 1L,
+                    "Autonomous hauling duplicated food credit");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 80)
     public static void residentExecutesProfessionDirectiveWithoutManualSchedule(GameTestHelper helper) {
         var level = helper.getLevel();
