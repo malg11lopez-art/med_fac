@@ -212,6 +212,47 @@ public final class MFRaceGeneticsExtension {
     }
     private static int clamp(int v,int min,int max){return Math.max(min,Math.min(max,v));}
 
+    /** Biological life stages derived from simulated calendar days (365 days per game-year). */
+    public enum LifeStage { INFANT, CHILD, YOUTH, ADULT, ELDER, ANCIENT, IMMORTAL }
+
+    public record AgeProfile(long ageDays, double ageYears, int lifespanYears,
+                             long expectedLifespanDays, LifeStage stage,
+                             long remainingDays, double lifespanPercent) {
+        public AgeProfile {
+            if (ageDays < 0 || ageYears < 0 || lifespanYears < 0 || expectedLifespanDays < 0
+                    || remainingDays < 0 || lifespanPercent < 0 || !Double.isFinite(ageYears)
+                    || !Double.isFinite(lifespanPercent) || stage == null)
+                throw new IllegalArgumentException("invalid age profile");
+        }
+    }
+
+    /**
+     * Pure age calculation. One simulated day is one calendar day; no NPC death or
+     * mutation is performed here. Undead are ageless and must use their separate
+     * transformation/decay mechanics rather than a biological lifespan.
+     */
+    public static AgeProfile ageProfile(Race race, long ageDays) {
+        Objects.requireNonNull(race, "race");
+        if (ageDays < 0) throw new IllegalArgumentException("ageDays cannot be negative");
+        int years = lifespanYears(race);
+        double ageYears = ageDays / 365.0D;
+        if (years == 0) {
+            return new AgeProfile(ageDays, ageYears, 0, 0L, LifeStage.IMMORTAL,
+                    Long.MAX_VALUE, 0.0D);
+        }
+        long lifespanDays = years * 365L;
+        double progress = ageDays * 100.0D / lifespanDays;
+        LifeStage stage;
+        if (progress < 2.0D) stage = LifeStage.INFANT;
+        else if (progress < 12.0D) stage = LifeStage.CHILD;
+        else if (progress < 18.0D) stage = LifeStage.YOUTH;
+        else if (progress < 75.0D) stage = LifeStage.ADULT;
+        else if (progress <= 100.0D) stage = LifeStage.ELDER;
+        else stage = LifeStage.ANCIENT;
+        return new AgeProfile(ageDays, ageYears, years, lifespanDays, stage,
+                Math.max(0L, lifespanDays - ageDays), progress);
+    }
+
     public static int lifespanYears(Race race) { return BLUEPRINTS.get(race).lifespan(); }
     public static Set<Race> supportedRaces() { return Collections.unmodifiableSet(EnumSet.allOf(Race.class)); }
 }
