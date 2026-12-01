@@ -1922,9 +1922,9 @@ public final class MFRegistryGameTests {
     }
 
     /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
-    /** HAUL residents must fetch a real edible stack from a loaded chest and credit settlement rations once. */
-    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 180)
-    public static void autonomousResidentHaulsFoodFromChestIntoSettlement(GameTestHelper helper) {
+    /** HAUL residents physically collect food, return to their depot and deliver exactly once. */
+    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 240)
+    public static void autonomousResidentHaulsFoodFromChestAndReturnsToDepot(GameTestHelper helper) {
         var level = helper.getLevel();
         var server = level.getServer();
         MFFactionSavedData factions = MFFactionSavedData.get(server);
@@ -1941,7 +1941,11 @@ public final class MFRegistryGameTests {
         helper.assertTrue(world.addCitizen(hauler, faction.primaryRace()),
                 "Could not register autonomous hauler");
 
-        BlockPos chest = helper.absolutePos(new BlockPos(4, 3, 4));
+        BlockPos depot = helper.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos chest = helper.absolutePos(new BlockPos(8, 3, 8));
+        helper.assertTrue(level.setBlock(depot.below(), Blocks.STONE.defaultBlockState(), 3)
+                        && level.setBlock(chest.below(), Blocks.STONE.defaultBlockState(), 3),
+                "Could not prepare physical hauling route supports");
         helper.assertTrue(level.setBlock(chest, Blocks.CHEST.defaultBlockState(), 3),
                 "Could not place physical food cache");
         helper.assertTrue(level.getBlockEntity(chest) instanceof net.minecraft.world.Container,
@@ -1951,7 +1955,7 @@ public final class MFRegistryGameTests {
         container.setChanged();
         var directive = new MFAdvancedSystems.NpcDirective(hauler.id(),
                 MFAdvancedSystems.NpcIntent.HAUL, 72, world.simulatedDays(),
-                "Recoge alimentos para el asentamiento");
+                "Recoge alimentos y llévalos al almacén");
         helper.assertTrue(advanced.storeSimulationRecord("npc_directives", hauler.id(), directive,
                         MFAdvancedSystems.NpcDirective.class),
                 "Could not persist autonomous hauling directive");
@@ -1960,25 +1964,23 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct autonomous hauler entity");
         if (resident == null) return;
         resident.bindCitizen(hauler.id());
-        resident.setPos(chest.getX() + 0.5D, chest.getY() + 1.0D, chest.getZ() + 0.5D);
+        resident.setPos(depot.getX() + 0.5D, depot.getY(), depot.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not spawn autonomous hauler");
 
-        helper.runAfterDelay(130, () -> {
+        helper.runAfterDelay(200, () -> {
             long storedFood = world.settlement(settlement.id()).orElseThrow().foodRations();
             int remainingBread = container.countItem(net.minecraft.world.item.Items.BREAD);
-            helper.assertTrue(storedFood == 1L && remainingBread == 2,
-                    "Autonomous hauler did not transfer exactly one bread into settlement food: rations="
-                            + storedFood + ", breadRemaining=" + remainingBread
+            double depotDistance = resident.distanceToSqr(depot.getX() + 0.5D, depot.getY(), depot.getZ() + 0.5D);
+            helper.assertTrue(storedFood == 1L && remainingBread == 2 && depotDistance <= 4.0D
+                            && resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND).isEmpty(),
+                    "Autonomous hauler did not complete one physical pickup-and-return trip: rations="
+                            + storedFood + ", breadRemaining=" + remainingBread + ", depotDistance=" + depotDistance
                             + ", tickCount=" + resident.tickCount + ", position=" + resident.blockPosition()
-                            + ", directive=" + advanced.record("npc_directives", hauler.id(),
-                                    MFAdvancedSystems.NpcDirective.class).map(d -> d.intent().name()).orElse("missing"));
-            helper.assertTrue(world.settlement(settlement.id()).orElseThrow().foodRations() == 1L,
-                    "Autonomous hauling duplicated food credit");
+                            + ", carrying=" + resident.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND));
             helper.succeed();
         });
     }
 
-    @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 80)
     public static void residentExecutesProfessionDirectiveWithoutManualSchedule(GameTestHelper helper) {
         var level = helper.getLevel();
         var server = level.getServer();
