@@ -218,6 +218,15 @@ public final class MFManagementDashboard {
                         + String.format(java.util.Locale.ROOT, "%.1f", age.ageYears()) + " años | " + age.stage());
             }
         }
+        out.append("ÁRBOL GENEALÓGICO (registros recientes)\\n");
+        visualLineages.stream().filter(lineage -> lineage.motherId() != null || lineage.fatherId() != null)
+                .limit(8).forEach(lineage -> {
+                    out.append(lineage.personId().toString(), 0, 8).append(" <- madre ")
+                            .append(lineage.motherId() == null ? "—" : lineage.motherId().toString().substring(0, 8))
+                            .append(" / padre ")
+                            .append(lineage.fatherId() == null ? "—" : lineage.fatherId().toString().substring(0, 8))
+                            .append(" | ").append(lineage.familyName()).append('\\n');
+                });
         out.append("Etapas vitales: ");
         for (MFRaceGeneticsExtension.LifeStage stage : MFRaceGeneticsExtension.LifeStage.values()) {
             int count = lifeStages[stage.ordinal()];
