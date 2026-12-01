@@ -30,6 +30,39 @@ public final class MFRaceGeneticsSelfTest {
                 check(look.skin()==MFRaceGeneticsExtension.SkinTone.ASHEN,"undead ashen skin");
             if(race==MFRaceGeneticsExtension.Race.SIRENID)
                 check(look.skin()==MFRaceGeneticsExtension.SkinTone.AZURE,"sirenid azure skin");
+            var otherParent=MFRaceGeneticsExtension.founderPhenotype(race,9876L);
+            var inherited=MFRaceGeneticsExtension.inheritPhenotype(look,otherParent,race,456L);
+            int minHeight=switch(race) {
+                case DWARF,GOBLIN,FAE -> 105;
+                case GIANT -> 205;
+                case CENTAUR,DRACONIC -> 165;
+                default -> 145;
+            };
+            int maxHeight=switch(race) {
+                case DWARF,GOBLIN,FAE -> 155;
+                case GIANT -> 260;
+                case CENTAUR,DRACONIC -> 220;
+                default -> 205;
+            };
+            check(inherited.heightCm()>=minHeight&&inherited.heightCm()<=maxHeight,
+                    "inherited racial height range "+race);
+            check(inherited.wings()==(race==MFRaceGeneticsExtension.Race.FAE
+                    || race==MFRaceGeneticsExtension.Race.CELESTIAL
+                    || race==MFRaceGeneticsExtension.Race.HARPY),"inherited racial wings "+race);
+            check(inherited.horns()==(race==MFRaceGeneticsExtension.Race.DEMON),"inherited racial horns "+race);
+            check(inherited.scales()==(race==MFRaceGeneticsExtension.Race.DRACONIC),"inherited racial scales "+race);
+            check(inherited.fur()==(race==MFRaceGeneticsExtension.Race.BEASTFOLK),"inherited racial fur "+race);
+            if(race==MFRaceGeneticsExtension.Race.UNDEAD)
+                check(inherited.skin()==MFRaceGeneticsExtension.SkinTone.ASHEN,"inherited undead ashen skin");
+            if(race==MFRaceGeneticsExtension.Race.DRACONIC)
+                check(inherited.skin()==MFRaceGeneticsExtension.SkinTone.CRIMSON
+                        || inherited.skin()==MFRaceGeneticsExtension.SkinTone.EMERALD,"inherited draconic skin");
+            if(race==MFRaceGeneticsExtension.Race.CELESTIAL)
+                check(inherited.skin()==MFRaceGeneticsExtension.SkinTone.PALE,"inherited celestial skin");
+            if(race==MFRaceGeneticsExtension.Race.DEMON)
+                check(inherited.skin()==MFRaceGeneticsExtension.SkinTone.CRIMSON,"inherited demon skin");
+            if(race==MFRaceGeneticsExtension.Race.SIRENID)
+                check(inherited.skin()==MFRaceGeneticsExtension.SkinTone.AZURE,"inherited sirenid skin");
 
             if (race != MFRaceGeneticsExtension.Race.UNDEAD) {
                 double maturity = MFRaceGeneticsExtension.maturityYears(race);
