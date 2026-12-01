@@ -232,7 +232,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
             }
             // Work/eating animations run only after a real crop harvest, accepted station job or consumed meal.
             boolean actionSucceeded = (plan.activity() != MFCitizenSimulation.Activity.WORK || workActionCompleted)
-                    && (plan.activity() != MFCitizenSimulation.Activity.EAT || eatActionCompleted);
+                    && (plan.activity() != MFCitizenSimulation.Activity.EAT || eatActionCompleted)
+                    && (plan.activity() != MFCitizenSimulation.Activity.HAUL || workActionCompleted);
             String action = workActionTrigger != null ? workActionTrigger
                     : actionFor(plan.activity(), citizen.profession());
             setActionTrigger(actionSucceeded ? action : null);
@@ -790,6 +791,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
             return switch (activity) {
                 case SLEEP, REST -> "resident_sleep";
                 case EAT -> "resident_eat";
+                case HAUL -> "haul_food";
                 case SOCIALIZE -> "resident_socialize";
                 case TRAIN -> "resident_train";
                 case GUARD -> "block";
