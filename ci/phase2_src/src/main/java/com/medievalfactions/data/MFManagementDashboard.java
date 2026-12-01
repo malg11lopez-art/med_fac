@@ -54,7 +54,7 @@ public final class MFManagementDashboard {
             case 3 -> warfare(out, advanced);
             case 4 -> trade(out, advanced);
             case 5 -> dragons(out, advanced);
-            case 6 -> familyAndMedicine(out, advanced);
+            case 6 -> familyAndMedicine(out, advanced, population);
             case 7 -> adventures(out, advanced);
             default -> out.append("Página no disponible.");
         }
@@ -182,7 +182,7 @@ public final class MFManagementDashboard {
         }
     }
 
-    private static void familyAndMedicine(StringBuilder out, MFAdvancedSavedData data) {
+    private static void familyAndMedicine(StringBuilder out, MFAdvancedSavedData data, List<MFCitizenState> population) {
         out.append("Personas: ").append(data.count("persons"))
                 .append(" | relaciones: ").append(data.count("relationships"))
                 .append(" | matrimonios: ").append(data.count("marriages"))
@@ -206,6 +206,25 @@ public final class MFManagementDashboard {
             if (look.fur()) out.append(" | pelaje");
             out.append('\n');
         });
+        int[] lifeStages = new int[MFRaceGeneticsExtension.LifeStage.values().length];
+        List<String> ageRows = new ArrayList<>();
+        for (MFCitizenState citizen : population) {
+            var genome = data.citizenGenome(citizen.id()).orElse(null);
+            if (genome == null) continue;
+            var age = MFRaceGeneticsExtension.ageProfile(genome.race(), citizen.ageDays());
+            lifeStages[age.stage().ordinal()]++;
+            if (ageRows.size() < 7) {
+                ageRows.add(citizen.name() + " | " + genome.race() + " | "
+                        + String.format(java.util.Locale.ROOT, "%.1f", age.ageYears()) + " años | " + age.stage());
+            }
+        }
+        out.append("Etapas vitales: ");
+        for (MFRaceGeneticsExtension.LifeStage stage : MFRaceGeneticsExtension.LifeStage.values()) {
+            int count = lifeStages[stage.ordinal()];
+            if (count > 0) out.append(stage).append(" ").append(count).append(" | ");
+        }
+        out.append("habitantes con genética\n");
+        ageRows.forEach(line -> out.append(line).append('\n'));
         out.append("Medicina: ").append(data.count("medical_cases"))
                 .append(" casos | clínicas ").append(data.count("clinics")).append('\n');
         for (MFFamilyCare.Marriage marriage : data.records("marriages", MFFamilyCare.Marriage.class).stream().limit(6).toList()) {
