@@ -55,8 +55,16 @@ public final class MFRaceGeneticsSelfTest {
         check(humanInfant.stage()==MFRaceGeneticsExtension.LifeStage.INFANT,"newborn enters infant stage");
         check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*20)
                 .stage()==MFRaceGeneticsExtension.LifeStage.ADULT,"human reaches adult stage");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*17)
+                .stage()==MFRaceGeneticsExtension.LifeStage.YOUTH,"human remains youth before adulthood");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*18)
+                .stage()==MFRaceGeneticsExtension.LifeStage.ADULT,"human reaches adulthood at 18");
         check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.ELF,365L*20)
                 .stage()==MFRaceGeneticsExtension.LifeStage.YOUTH,"long-lived elf matures later");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.ELF,365L*40)
+                .stage()==MFRaceGeneticsExtension.LifeStage.ADULT,"elf reaches adulthood at 40");
+        check(MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.DWARF,365L*25)
+                .stage()==MFRaceGeneticsExtension.LifeStage.YOUTH,"dwarf matures later than human");
         var oldHuman=MFRaceGeneticsExtension.ageProfile(MFRaceGeneticsExtension.Race.HUMAN,365L*90);
         check(oldHuman.stage()==MFRaceGeneticsExtension.LifeStage.ANCIENT,"life beyond expected lifespan is represented safely");
         check(oldHuman.remainingDays()==0L,"remaining biological lifespan never becomes negative");
