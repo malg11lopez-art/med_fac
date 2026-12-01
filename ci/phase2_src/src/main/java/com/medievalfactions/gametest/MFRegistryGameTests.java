@@ -1921,7 +1921,6 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
-    /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
     /** HAUL residents physically collect food, return to their depot and deliver exactly once. */
     @GameTest(template = "empty", batch = "residentAutonomousAI", timeoutTicks = 240)
     public static void autonomousResidentHaulsFoodFromChestAndReturnsToDepot(GameTestHelper helper) {
@@ -1981,6 +1980,7 @@ public final class MFRegistryGameTests {
         });
     }
 
+    /** A resident with no manually authored timetable still executes its persisted daily AI work intent. */
     public static void residentExecutesProfessionDirectiveWithoutManualSchedule(GameTestHelper helper) {
         var level = helper.getLevel();
         var server = level.getServer();
