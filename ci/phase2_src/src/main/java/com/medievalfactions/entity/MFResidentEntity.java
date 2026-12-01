@@ -306,12 +306,20 @@ public final class MFResidentEntity extends MFAnimatedMob {
                     if (!level.hasChunkAt(chest)
                             || !(level.getBlockEntity(chest) instanceof Container container)
                             || !hasEdibleSupplies(container)) continue;
-                    BlockPos standing = chest.above();
-                    if (!level.hasChunkAt(standing) || !level.getBlockState(standing).isAir()) continue;
-                    double distance = origin.distSqr(standing);
-                    if (distance < bestDistance) {
-                        best = standing;
-                        bestDistance = distance;
+                    // Stand beside the container on a real support block; pathfinders cannot
+                    // reliably target the top voxel of every chest/barrel collision shape.
+                    for (BlockPos side : new BlockPos[]{chest.north(), chest.south(), chest.east(), chest.west()}) {
+                        BlockPos standing = side;
+                        BlockPos head = standing.above();
+                        BlockPos support = standing.below();
+                        if (!level.hasChunkAt(standing) || !level.hasChunkAt(head) || !level.hasChunkAt(support)
+                                || !level.getBlockState(standing).isAir() || !level.getBlockState(head).isAir()
+                                || level.getBlockState(support).getCollisionShape(level, support).isEmpty()) continue;
+                        double distance = origin.distSqr(standing);
+                        if (distance < bestDistance) {
+                            best = standing;
+                            bestDistance = distance;
+                        }
                     }
                 }
             }
