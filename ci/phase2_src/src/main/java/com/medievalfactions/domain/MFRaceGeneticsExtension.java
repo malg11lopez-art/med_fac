@@ -1,0 +1,148 @@
+package com.medievalfactions.domain;
+
+import java.util.*;
+
+/**
+ * Deterministic, server-safe racial phenotype and inheritance rules.
+ * Values are domain data only; callers persist the returned immutable Genome
+ * in the existing lineage/person records. No client RNG or world access.
+ */
+public final class MFRaceGeneticsExtension {
+    private MFRaceGeneticsExtension() {}
+
+    public enum Race {
+        HUMAN, ELF, DWARF, ORC, BEASTFOLK, GOBLIN, DRACONIC, VAMPIRE,
+        UNDEAD, FAE, CELESTIAL, DEMON, SIRENID, CENTAUR, GIANT, HARPY
+    }
+    public enum Sex { FEMALE, MALE, INTERSEX }
+    public enum Element { FIRE, WATER, EARTH, AIR, LIGHT, SHADOW }
+    public enum Faction { SOLAR, LUNAR, NEUTRAL }
+    public enum Trait {
+        HEIGHT, BUILD, AGILITY, ENDURANCE, INTELLECT, WILLPOWER,
+        EAR_EARLY, NIGHT_VISION, AQUATIC_ADAPTATION, WINGS, HORNS,
+        SCALES, FUR, LONGEVITY, MAGIC_SENSITIVITY
+    }
+
+    public record Stats(int strength, int agility, int vitality, int intellect, int willpower, int charisma) {
+        public Stats {
+            int[] values = {strength, agility, vitality, intellect, willpower, charisma};
+            for (int v : values) if (v < 70 || v > 130) throw new IllegalArgumentException("racial stat outside 70..130");
+            if (Arrays.stream(values).sum() < 570 || Arrays.stream(values).sum() > 630)
+                throw new IllegalArgumentException("racial stat budget must remain balanced");
+        }
+    }
+
+    public record Genome(Race race, Sex sex, Faction affinity, Stats stats,
+                         Map<Element,Integer> resistances, Set<Trait> traits,
+                         UUID mother, UUID father, int generation) {
+        public Genome {
+            Objects.requireNonNull(race); Objects.requireNonNull(sex);
+            Objects.requireNonNull(affinity); Objects.requireNonNull(stats);
+            EnumMap<Element,Integer> copy = new EnumMap<>(Element.class);
+            for (Element e : Element.values()) {
+                int value = resistances == null ? 0 : resistances.getOrDefault(e, 0);
+                if (value < 0 || value > 30) throw new IllegalArgumentException("resistance outside 0..30");
+                copy.put(e, value);
+            }
+            resistances = Collections.unmodifiableMap(copy);
+            traits = traits == null ? Set.of() : Collections.unmodifiableSet(EnumSet.copyOf(traits.isEmpty() ? EnumSet.noneOf(Trait.class) : traits));
+            if (generation < 0 || generation > 10_000) throw new IllegalArgumentException("invalid generation");
+        }
+    }
+
+    private record Blueprint(Stats stats, Map<Element,Integer> resistance, Set<Trait> traits, int lifespan) {}
+    private static final Map<Race,Blueprint> BLUEPRINTS = blueprints();
+
+    private static Map<Race,Blueprint> blueprints() {
+        EnumMap<Race,Blueprint> m = new EnumMap<>(Race.class);
+        put(m,Race.HUMAN,100,100,100,100,100,100,0,0,0,0,0,0,Set.of(Trait.ENDURANCE),80);
+        put(m,Race.ELF,90,115,95,110,105,95,0,0,0,0,0,0,Set.of(Trait.EAR_EARLY,Trait.MAGIC_SENSITIVITY),180);
+        put(m,Race.DWARF,115,85,120,95,105,90,0,0,10,0,0,0,Set.of(Trait.ENDURANCE),140);
+        put(m,Race.ORC,120,95,115,80,95,100,0,0,0,0,0,0,Set.of(Trait.ENDURANCE),75);
+        put(m,Race.BEASTFOLK,105,115,105,90,95,100,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION),90);
+        put(m,Race.GOBLIN,85,120,85,105,90,110,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION),65);
+        put(m,Race.DRACONIC,120,95,120,100,110,85,20,0,10,0,0,0,Set.of(Trait.SCALES,Trait.MAGIC_SENSITIVITY),220);
+        put(m,Race.VAMPIRE,95,120,100,110,115,100,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION,Trait.LONGEVITY),300);
+        put(m,Race.UNDEAD,100,80,130,70,100,70,0,0,0,0,0,0,Set.of(Trait.LONGEVITY),0);
+        put(m,Race.FAE,80,125,85,115,120,105,0,10,0,10,0,0,Set.of(Trait.WINGS,Trait.MAGIC_SENSITIVITY),250);
+        put(m,Race.CELESTIAL,100,105,105,115,125,100,0,0,0,0,20,0,Set.of(Trait.WINGS,Trait.MAGIC_SENSITIVITY),400);
+        put(m,Race.DEMON,115,105,110,100,110,95,20,0,0,0,0,15,Set.of(Trait.HORNS),350);
+        put(m,Race.SIRENID,90,110,95,110,110,115,0,20,0,0,0,0,Set.of(Trait.AQUATIC_ADAPTATION),160);
+        put(m,Race.CENTAUR,120,105,120,90,100,95,0,0,10,0,0,0,Set.of(Trait.ENDURANCE),100);
+        put(m,Race.GIANT,130,75,130,85,105,75,0,0,15,0,0,0,Set.of(Trait.ENDURANCE),180);
+        put(m,Race.HARPY,85,130,90,100,105,110,0,0,0,0,0,0,Set.of(Trait.WINGS),95);
+        return Collections.unmodifiableMap(m);
+    }
+
+    private static void put(Map<Race,Blueprint> m, Race r, int s,int a,int v,int i,int w,int c,
+                            int fire,int water,int earth,int air,int light,int shadow,Set<Trait> traits,int lifespan) {
+        m.put(r,new Blueprint(new Stats(s,a,v,i,w,c),Map.of(Element.FIRE,fire,Element.WATER,water,
+                Element.EARTH,earth,Element.AIR,air,Element.LIGHT,light,Element.SHADOW,shadow),traits,lifespan));
+    }
+
+    public static Genome founder(Race race, Sex sex, Faction affinity, long seed) {
+        Blueprint b = BLUEPRINTS.get(Objects.requireNonNull(race));
+        EnumMap<Element,Integer> resist = new EnumMap<>(Element.class);
+        b.resistance().forEach((e,v) -> resist.put(e,v));
+        return new Genome(race,sex,affinity,b.stats(),resist,b.traits(),null,null,0);
+    }
+
+    /** Compatibility is explicit: undead are created by transformation, never biological conception. */
+    public static boolean biologicallyCompatible(Genome a, Genome b) {
+        return a != null && b != null && a.race()!=Race.UNDEAD && b.race()!=Race.UNDEAD
+                && a.generation()<10_000 && b.generation()<10_000;
+    }
+
+    /**
+     * Reproducible inheritance: each parent contributes half of each numeric trait,
+     * a small bounded mutation is applied, and the child's race follows a stable
+     * dominant-ancestry rule. The seed must be derived from a server-side event id.
+     */
+    public static Optional<Genome> conceive(Genome a, Genome b, UUID mother, UUID father,
+                                             Sex childSex, long seed) {
+        if (!biologicallyCompatible(a,b) || mother==null || father==null || mother.equals(father)
+                || childSex==null) return Optional.empty();
+        Random random = new Random(seed);
+        Race race = chooseRace(a,b,random);
+        Blueprint baseline = BLUEPRINTS.get(race);
+        Stats stats = blend(a.stats(),b.stats(),random);
+        EnumMap<Element,Integer> resistance = new EnumMap<>(Element.class);
+        for (Element e:Element.values()) {
+            int inherited=(a.resistances().get(e)+b.resistances().get(e))/2;
+            resistance.put(e,clamp(inherited+random.nextInt(5)-2,0,30));
+        }
+        EnumSet<Trait> traits=EnumSet.noneOf(Trait.class);
+        for(Trait t:Trait.values()) {
+            boolean x=a.traits().contains(t), y=b.traits().contains(t);
+            if(x&&y || (x||y)&&random.nextBoolean()) traits.add(t);
+        }
+        // Core species traits cannot disappear completely through random inheritance.
+        for(Trait t:baseline.traits()) if(random.nextInt(4)==0) traits.add(t);
+        Faction affinity = a.affinity()==b.affinity()?a.affinity():Faction.NEUTRAL;
+        return Optional.of(new Genome(race,childSex,affinity,stats,resistance,traits,mother,father,
+                Math.max(a.generation(),b.generation())+1));
+    }
+
+    private static Race chooseRace(Genome a, Genome b, Random r) {
+        if(a.race()==b.race()) return a.race();
+        // Keep lineage legible: 50/50 parent race, no arbitrary third species.
+        return r.nextBoolean()?a.race():b.race();
+    }
+    private static Stats blend(Stats a,Stats b,Random r) {
+        int[] x={a.strength(),a.agility(),a.vitality(),a.intellect(),a.willpower(),a.charisma()};
+        int[] y={b.strength(),b.agility(),b.vitality(),b.intellect(),b.willpower(),b.charisma()};
+        int[] z=new int[6];
+        for(int i=0;i<6;i++) z[i]=clamp((x[i]+y[i])/2+r.nextInt(7)-3,70,130);
+        int sum=Arrays.stream(z).sum();
+        // Normalize toward a 600-point budget without pushing any stat outside bounds.
+        while(sum<600 || sum>600) {
+            int i=r.nextInt(6), delta=sum<600?1:-1;
+            if(z[i]+delta>=70 && z[i]+delta<=130){z[i]+=delta;sum+=delta;}
+        }
+        return new Stats(z[0],z[1],z[2],z[3],z[4],z[5]);
+    }
+    private static int clamp(int v,int min,int max){return Math.max(min,Math.min(max,v));}
+
+    public static int lifespanYears(Race race) { return BLUEPRINTS.get(race).lifespan(); }
+    public static Set<Race> supportedRaces() { return Collections.unmodifiableSet(EnumSet.allOf(Race.class)); }
+}

@@ -107,6 +107,15 @@ server_network_target.parent.mkdir(parents=True, exist_ok=True)
 server_network_target.write_text(server_network_overlay.read_text(encoding="utf-8"), encoding="utf-8")
 print("Applied serverbound and clientbound payload registration overlay")
 
+# Overlay deterministic racial genetics extension into the canonical ZIP build.
+race_overlay = Path(__file__).resolve().parent / "phase2_src/src/main/java/com/medievalfactions/domain/MFRaceGeneticsExtension.java"
+race_target = root / "domain/MFRaceGeneticsExtension.java"
+if not race_overlay.is_file():
+    raise SystemExit("Missing racial genetics source overlay")
+race_target.write_text(race_overlay.read_text(encoding="utf-8"), encoding="utf-8")
+print("Applied deterministic racial genetics extension")
+
+
 # Add the operator-only preview command for all 75 registered SoundEvents.
 overlay_sound = Path(__file__).resolve().parent / "overlays/MFSoundPreview.java"
 preview_target = root / "registry/MFSoundPreview.java"

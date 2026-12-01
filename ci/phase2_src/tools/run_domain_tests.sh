@@ -32,6 +32,8 @@ javac -encoding UTF-8 -d "$OUT" \
   "$ROOT/src/main/java/com/medievalfactions/domain/MFFamilyCare.java" \
   "$ROOT/src/main/java/com/medievalfactions/domain/MFAdventureSystems.java" \
   "$ROOT/src/main/java/com/medievalfactions/domain/MFServerRuntimeScheduler.java" \
+  "$ROOT/src/main/java/com/medievalfactions/domain/MFRaceGeneticsExtension.java" \
+  "$ROOT/tools/MFRaceGeneticsSelfTest.java" \
   "$ROOT/tools/DomainCoreSelfTest.java" \
   "$ROOT/tools/MFAdvancedSystemsSelfTest.java" \
   "$ROOT/tools/MFSimulationSystemsSelfTest.java" \
