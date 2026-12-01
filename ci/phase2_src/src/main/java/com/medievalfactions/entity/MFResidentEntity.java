@@ -495,7 +495,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
                     0.94F + level.random.nextFloat() * 0.12F);
             level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
                     getX(), getY() + 1.0D, getZ(), 3, 0.2D, 0.16D, 0.2D, 0.01D);
-            return "haul_food";
+            return "resident_eat";
         }
 
         if (haulDepotPosition == null) haulDepotPosition = blockPosition();
@@ -522,7 +522,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
                         0.92F + level.random.nextFloat() * 0.16F);
                 level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
                         getX(), getY() + 1.0D, getZ(), 3, 0.2D, 0.16D, 0.2D, 0.01D);
-                return "pickup_food";
+                return "resident_eat";
             }
         }
         autonomousWorkTarget = null;
