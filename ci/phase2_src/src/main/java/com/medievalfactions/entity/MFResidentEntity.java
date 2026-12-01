@@ -40,6 +40,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private long lastResourceWorkTick = -1L;
     private long lastProfessionWorkTick = -1L;
     private long lastHaulDay = -1L;
+    private boolean haulingCargo;
+    private BlockPos haulDepotPosition;
     private BlockPos autonomousWorkTarget;
     private com.medievalfactions.domain.MFAdvancedSystems.NpcIntent autonomousWorkTargetIntent;
     private long lastAutonomousWorkSearchTick = -1L;
@@ -268,6 +270,11 @@ public final class MFResidentEntity extends MFAnimatedMob {
             autonomousWorkTargetIntent = null;
             return origin;
         }
+        if (directive.intent() == com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.HAUL) {
+            if (lastHaulDay == worldData.simulatedDays()) return origin;
+            if (haulDepotPosition == null && !haulingCargo) haulDepotPosition = origin;
+            if (haulingCargo && haulDepotPosition != null) return haulDepotPosition;
+        }
         long now = level.getGameTime();
         // Spread the first bounded scan across a deterministic 0..90 tick window.
         // Without this phase offset, every newly spawned resident scans on the same tick.
@@ -457,15 +464,42 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 directive.priority(), directive.reason());
     }
 
-    /** Transfers one real food item from a nearby container into settlement rations, with rollback on rejection. */
+    /** Picks up one real food stack from a nearby container, carries it visibly, and returns it to the resident's depot. */
     private String performSupplyHaul(ServerLevel level, MFWorldSavedData worldData,
                                      MFCitizenState citizen, BlockPos standingPosition) {
-        if (level == null || worldData == null || citizen == null || standingPosition == null) return null;
-        long haulDay = worldData.simulatedDays();
-        if (lastHaulDay == haulDay) return null;
+        if (level == null || worldData == null || citizen == null || standingPosition == null
+                || lastHaulDay == worldData.simulatedDays()) return null;
         long now = level.getGameTime();
         if (lastProfessionWorkTick >= 0L && now >= lastProfessionWorkTick
                 && now - lastProfessionWorkTick < 40L) return null;
+
+        if (haulingCargo) {
+            ItemStack cargo = getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+            if (cargo.isEmpty() || !isHaulFood(cargo)) {
+                haulingCargo = false;
+                haulDepotPosition = null;
+                return null;
+            }
+            if (haulDepotPosition == null
+                    || distanceToSqr(haulDepotPosition.getX() + 0.5D, haulDepotPosition.getY(),
+                            haulDepotPosition.getZ() + 0.5D) > 2.25D) return null;
+            if (!worldData.addSettlementFood(citizen.settlementId(), 1L)) return null;
+            cargo.shrink(1);
+            setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            haulingCargo = false;
+            lastHaulDay = worldData.simulatedDays();
+            lastProfessionWorkTick = now;
+            haulDepotPosition = null;
+            level.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.BUNDLE_DROP_CONTENTS,
+                    net.minecraft.sounds.SoundSource.NEUTRAL, 0.42F,
+                    0.94F + level.random.nextFloat() * 0.12F);
+            level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                    getX(), getY() + 1.0D, getZ(), 3, 0.2D, 0.16D, 0.2D, 0.01D);
+            return "haul_food";
+        }
+
+        if (haulDepotPosition == null) haulDepotPosition = blockPosition();
+        if (!getItemBySlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND).isEmpty()) return null;
         for (BlockPos candidate : new BlockPos[]{standingPosition.below(),
                 standingPosition.below().north(), standingPosition.below().south(),
                 standingPosition.below().east(), standingPosition.below().west()}) {
@@ -476,20 +510,19 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 if (original.isEmpty() || !isHaulFood(original)) continue;
                 ItemStack removed = container.removeItem(slot, 1);
                 if (removed.isEmpty()) continue;
-                if (!worldData.addSettlementFood(citizen.settlementId(), 1L)) {
-                    container.setItem(slot, original);
-                    container.setChanged();
-                    return null;
-                }
+                if (haulDepotPosition == null) haulDepotPosition = blockPosition();
+                setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, removed);
+                haulingCargo = true;
+                autonomousWorkTarget = haulDepotPosition;
+                autonomousWorkTargetIntent = com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.HAUL;
                 container.setChanged();
                 lastProfessionWorkTick = now;
-                lastHaulDay = haulDay;
                 level.playSound(null, candidate, net.minecraft.sounds.SoundEvents.ITEM_PICKUP,
                         net.minecraft.sounds.SoundSource.NEUTRAL, 0.45F,
                         0.92F + level.random.nextFloat() * 0.16F);
                 level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
                         getX(), getY() + 1.0D, getZ(), 3, 0.2D, 0.16D, 0.2D, 0.01D);
-                return "haul_food";
+                return "pickup_food";
             }
         }
         autonomousWorkTarget = null;
@@ -839,6 +872,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
         tag.putLong("mf_last_resource_work_tick", lastResourceWorkTick);
         tag.putLong("mf_last_profession_work_tick", lastProfessionWorkTick);
         tag.putLong("mf_last_haul_day", lastHaulDay);
+        tag.putBoolean("mf_hauling_cargo", haulingCargo);
+        if (haulDepotPosition != null) tag.putLong("mf_haul_depot", haulDepotPosition.asLong());
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
@@ -863,5 +898,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 ? tag.getLong("mf_last_profession_work_tick") : -1L;
         lastHaulDay = tag.contains("mf_last_haul_day", net.minecraft.nbt.Tag.TAG_LONG)
                 ? tag.getLong("mf_last_haul_day") : -1L;
+        haulingCargo = tag.getBoolean("mf_hauling_cargo");
+        haulDepotPosition = tag.contains("mf_haul_depot", net.minecraft.nbt.Tag.TAG_LONG)
+                ? BlockPos.of(tag.getLong("mf_haul_depot")) : null;
     }
 }
