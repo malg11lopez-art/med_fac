@@ -32,6 +32,20 @@ public final class MFRaceGeneticsSelfTest {
         check(child.generation()==1,"generation increments");
         check(child.mother()!=null&&child.father()!=null,"parentage recorded");
         check(child.affinity()==MFRaceGeneticsExtension.Faction.SOLAR,"shared faction affinity inherited");
+        var dragonParentA=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.DRACONIC,
+                MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.SOLAR,91L);
+        var dragonParentB=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.DRACONIC,
+                MFRaceGeneticsExtension.Sex.MALE,MFRaceGeneticsExtension.Faction.SOLAR,92L);
+        var dragonChild=MFRaceGeneticsExtension.conceive(dragonParentA,dragonParentB,UUID.randomUUID(),
+                UUID.randomUUID(),MFRaceGeneticsExtension.Sex.FEMALE,93L).orElseThrow();
+        check(dragonChild.traits().contains(MFRaceGeneticsExtension.Trait.SCALES),
+                "mandatory draconic scales survive inheritance");
+        var sirenParent=MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.SIRENID,
+                MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.LUNAR,94L);
+        var sirenChild=MFRaceGeneticsExtension.conceive(sirenParent,sirenParent,UUID.randomUUID(),
+                UUID.randomUUID(),MFRaceGeneticsExtension.Sex.MALE,95L).orElseThrow();
+        check(sirenChild.traits().contains(MFRaceGeneticsExtension.Trait.AQUATIC_ADAPTATION),
+                "mandatory aquatic adaptation survives inheritance");
         check(child.stats().strength()+child.stats().agility()+child.stats().vitality()
                 +child.stats().intellect()+child.stats().willpower()+child.stats().charisma()==600,
                 "offspring stat budget normalized");
