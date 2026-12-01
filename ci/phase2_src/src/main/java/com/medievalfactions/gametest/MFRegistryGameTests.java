@@ -611,10 +611,19 @@ public final class MFRegistryGameTests {
         helper.assertTrue(data.saveCitizenGenome(motherId, mother), "Could not persist maternal genome");
         helper.assertTrue(data.saveCitizenGenome(fatherId, father), "Could not persist paternal genome");
         helper.assertTrue(data.saveCitizenGenome(childId, child), "Could not persist child genome");
+        var motherLook = com.medievalfactions.domain.MFRaceGeneticsExtension.founderPhenotype(mother.race(), 21L);
+        var fatherLook = com.medievalfactions.domain.MFRaceGeneticsExtension.founderPhenotype(father.race(), 22L);
+        var childLook = com.medievalfactions.domain.MFRaceGeneticsExtension.inheritPhenotype(
+                motherLook, fatherLook, child.race(), 23L);
+        helper.assertTrue(data.saveCitizenPhenotype(motherId, motherLook), "Could not persist maternal appearance");
+        helper.assertTrue(data.saveCitizenPhenotype(fatherId, fatherLook), "Could not persist paternal appearance");
+        helper.assertTrue(data.saveCitizenPhenotype(childId, childLook), "Could not persist inherited child appearance");
         CompoundTag saved = data.save(new CompoundTag(), helper.getLevel().registryAccess());
         MFAdvancedSavedData restored = MFAdvancedSavedData.load(saved, helper.getLevel().registryAccess());
         helper.assertTrue(restored.citizenGenome(childId).map(child::equals).orElse(false),
                 "Inherited child genome was lost during SavedData reload");
+        helper.assertTrue(restored.citizenPhenotype(childId).map(childLook::equals).orElse(false),
+                "Inherited child appearance was lost during SavedData reload");
         helper.assertTrue(restored.record("lineage", childId, MFAdvancedSavedData.Lineage.class)
                 .map(lineage -> motherId.equals(lineage.motherId()) && fatherId.equals(lineage.fatherId()))
                 .orElse(false), "Genetic lineage lost parent identity during reload");
