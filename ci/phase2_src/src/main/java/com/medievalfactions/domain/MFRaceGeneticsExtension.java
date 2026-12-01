@@ -62,11 +62,11 @@ public final class MFRaceGeneticsExtension {
         put(m,Race.BEASTFOLK,105,115,105,90,95,100,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION),90);
         put(m,Race.GOBLIN,85,120,85,105,90,110,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION),65);
         put(m,Race.DRACONIC,120,95,120,100,110,85,20,0,10,0,0,0,Set.of(Trait.SCALES,Trait.MAGIC_SENSITIVITY),220);
-        put(m,Race.VAMPIRE,95,120,100,110,115,100,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION,Trait.LONGEVITY),300);
-        put(m,Race.UNDEAD,100,80,130,70,100,70,0,0,0,0,0,0,Set.of(Trait.LONGEVITY),0);
+        put(m,Race.VAMPIRE,95,120,100,110,105,90,0,0,0,0,0,0,Set.of(Trait.NIGHT_VISION,Trait.LONGEVITY),300);
+        put(m,Race.UNDEAD,100,80,130,80,100,80,0,0,0,0,0,0,Set.of(Trait.LONGEVITY),0);
         put(m,Race.FAE,80,125,85,115,120,105,0,10,0,10,0,0,Set.of(Trait.WINGS,Trait.MAGIC_SENSITIVITY),250);
-        put(m,Race.CELESTIAL,100,105,105,115,125,100,0,0,0,0,20,0,Set.of(Trait.WINGS,Trait.MAGIC_SENSITIVITY),400);
-        put(m,Race.DEMON,115,105,110,100,110,95,20,0,0,0,0,15,Set.of(Trait.HORNS),350);
+        put(m,Race.CELESTIAL,100,105,105,115,105,90,0,0,0,0,20,0,Set.of(Trait.WINGS,Trait.MAGIC_SENSITIVITY),400);
+        put(m,Race.DEMON,115,105,110,100,105,90,20,0,0,0,0,15,Set.of(Trait.HORNS),350);
         put(m,Race.SIRENID,90,110,95,110,110,115,0,20,0,0,0,0,Set.of(Trait.AQUATIC_ADAPTATION),160);
         put(m,Race.CENTAUR,120,105,120,90,100,95,0,0,10,0,0,0,Set.of(Trait.ENDURANCE),100);
         put(m,Race.GIANT,130,75,130,85,105,75,0,0,15,0,0,0,Set.of(Trait.ENDURANCE),180);
