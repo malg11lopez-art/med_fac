@@ -88,11 +88,30 @@ public final class MFRaceGeneticsExtension {
         SUNLIGHT_SENSITIVITY, BLOOD_HUNGER, ARCANE_OVERLOAD, AQUATIC_DEHYDRATION
     }
 
+    public enum CareProtocol {
+        SUNLIGHT_PROTECTION, BLOOD_SUBSTITUTE, ARCANE_STABILITY, HYDRATION
+    }
+
     public record HereditaryProfile(Set<Predisposition> predispositions) {
         public HereditaryProfile {
             predispositions = predispositions == null || predispositions.isEmpty()
                     ? Set.of()
                     : Collections.unmodifiableSet(EnumSet.copyOf(predispositions));
+        }
+
+        /** Preventive care recommendations only; protocols do not create diagnoses or consume items. */
+        public Set<CareProtocol> careProtocols() {
+            if (predispositions.isEmpty()) return Set.of();
+            EnumSet<CareProtocol> protocols = EnumSet.noneOf(CareProtocol.class);
+            if (predispositions.contains(Predisposition.SUNLIGHT_SENSITIVITY))
+                protocols.add(CareProtocol.SUNLIGHT_PROTECTION);
+            if (predispositions.contains(Predisposition.BLOOD_HUNGER))
+                protocols.add(CareProtocol.BLOOD_SUBSTITUTE);
+            if (predispositions.contains(Predisposition.ARCANE_OVERLOAD))
+                protocols.add(CareProtocol.ARCANE_STABILITY);
+            if (predispositions.contains(Predisposition.AQUATIC_DEHYDRATION))
+                protocols.add(CareProtocol.HYDRATION);
+            return Collections.unmodifiableSet(protocols);
         }
     }
 

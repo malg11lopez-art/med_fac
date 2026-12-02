@@ -176,6 +176,11 @@ public final class MFRaceGeneticsSelfTest {
                 "vampire sunlight predisposition is derived from ancestry");
         check(vampireHealth.predispositions().contains(MFRaceGeneticsExtension.Predisposition.BLOOD_HUNGER),
                 "vampire blood-hunger predisposition is derived from ancestry");
+        check(vampireHealth.careProtocols().contains(MFRaceGeneticsExtension.CareProtocol.SUNLIGHT_PROTECTION)
+                && vampireHealth.careProtocols().contains(MFRaceGeneticsExtension.CareProtocol.BLOOD_SUBSTITUTE),
+                "vampire hereditary risks produce preventive care protocols");
+        check(vampireHealth.careProtocols().size()==2,
+                "preventive care protocol set is deduplicated and bounded");
         check(MFRaceGeneticsExtension.hereditaryProfile(a).predispositions()
                 .contains(MFRaceGeneticsExtension.Predisposition.ARCANE_OVERLOAD),
                 "magic sensitivity trait creates arcane overload predisposition");
@@ -184,6 +189,11 @@ public final class MFRaceGeneticsSelfTest {
                         MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.LUNAR,44L))
                 .predispositions().contains(MFRaceGeneticsExtension.Predisposition.AQUATIC_DEHYDRATION),
                 "aquatic adaptation creates aquatic hydration predisposition");
+        check(MFRaceGeneticsExtension.hereditaryProfile(
+                MFRaceGeneticsExtension.founder(MFRaceGeneticsExtension.Race.SIRENID,
+                        MFRaceGeneticsExtension.Sex.FEMALE,MFRaceGeneticsExtension.Faction.LUNAR,44L))
+                .careProtocols().contains(MFRaceGeneticsExtension.CareProtocol.HYDRATION),
+                "aquatic hereditary risk recommends hydration care");
         check(MFRaceGeneticsExtension.hereditaryProfile(a).predispositions().isEmpty()==false,
                 "hereditary profile is deterministically derived");
         System.out.println("MFRaceGeneticsSelfTest: PASS (16 races, profiles, inheritance, compatibility and life stages and predispositions)");
