@@ -65,13 +65,22 @@ public final class MFRaceGeneticsExtension {
         try {
             String[] p = encoded.split(";", -1);
             if (p.length != 11) return Optional.empty();
+            boolean wings = parseWireBoolean(p[6]);
+            boolean horns = parseWireBoolean(p[7]);
+            boolean scales = parseWireBoolean(p[8]);
+            boolean fur = parseWireBoolean(p[9]);
             return Optional.of(new Phenotype(Integer.parseInt(p[0]), Integer.parseInt(p[1]),
                     HairColor.valueOf(p[2]), EyeColor.valueOf(p[3]), SkinTone.valueOf(p[4]),
-                    Build.valueOf(p[5]), Boolean.parseBoolean(p[6]), Boolean.parseBoolean(p[7]),
-                    Boolean.parseBoolean(p[8]), Boolean.parseBoolean(p[9]), Integer.parseInt(p[10])));
+                    Build.valueOf(p[5]), wings, horns, scales, fur, Integer.parseInt(p[10])));
         } catch (IllegalArgumentException malformed) {
             return Optional.empty();
         }
+    }
+
+    private static boolean parseWireBoolean(String value) {
+        if ("true".equals(value)) return true;
+        if ("false".equals(value)) return false;
+        throw new IllegalArgumentException("invalid phenotype boolean");
     }
 
     /** Fictional inherited susceptibilities; these are not active diagnoses or guaranteed illnesses. */

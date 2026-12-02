@@ -120,6 +120,17 @@ public final class MFRaceGeneticsSelfTest {
         check(MFRaceGeneticsExtension.decodePhenotype("").isEmpty()
                 && MFRaceGeneticsExtension.decodePhenotype("invalid").isEmpty(),
                 "empty and malformed phenotype packets are safely ignored");
+        String[] invalidBooleanFields = encodedLook.split(";", -1);
+        invalidBooleanFields[6] = "yes";
+        check(MFRaceGeneticsExtension.decodePhenotype(String.join(";", invalidBooleanFields)).isEmpty(),
+                "non-canonical boolean values are rejected");
+        invalidBooleanFields[6] = "true";
+        invalidBooleanFields[9] = "1";
+        check(MFRaceGeneticsExtension.decodePhenotype(String.join(";", invalidBooleanFields)).isEmpty(),
+                "numeric boolean values are rejected");
+        invalidBooleanFields[9] = "false";
+        check(MFRaceGeneticsExtension.decodePhenotype(String.join(";", invalidBooleanFields)).isPresent(),
+                "canonical boolean values are accepted");
         check(childLook.heightCm()>=90&&childLook.heightCm()<=260,"inherited height remains bounded");
         check(childLook.buildIndex()>=70&&childLook.buildIndex()<=130,"inherited build remains bounded");
         check(childLook.hair()==motherLook.hair()||childLook.hair()==fatherLook.hair(),"hair colour inherited from a parent");
