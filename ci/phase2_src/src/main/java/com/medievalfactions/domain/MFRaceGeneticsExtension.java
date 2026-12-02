@@ -34,6 +34,22 @@ public final class MFRaceGeneticsExtension {
             if (generation < 0 || generation > 10_000) throw new IllegalArgumentException("invalid phenotype generation");
         }
     }
+    /** Bounded presentation scale derived from inherited stature and build; never affects hitboxes or combat stats. */
+    public record ModelScale(float width, float height) {
+        public ModelScale {
+            if (!Float.isFinite(width) || !Float.isFinite(height)
+                    || width < 0.80F || width > 1.20F || height < 0.70F || height > 1.40F)
+                throw new IllegalArgumentException("invalid resident model scale");
+        }
+    }
+
+    public static ModelScale modelScale(Phenotype phenotype) {
+        Objects.requireNonNull(phenotype, "phenotype");
+        float width = 0.90F + (phenotype.buildIndex() - 70) * (0.20F / 60.0F);
+        float height = Math.max(0.70F, Math.min(1.40F, phenotype.heightCm() / 170.0F));
+        return new ModelScale(width, height);
+    }
+
     /** Stable wire/storage representation used by resident entity data synchronization. */
     public static String encodePhenotype(Phenotype phenotype) {
         if (phenotype == null) return "";

@@ -108,6 +108,15 @@ public final class MFRaceGeneticsSelfTest {
         String encodedLook=MFRaceGeneticsExtension.encodePhenotype(childLook);
         check(MFRaceGeneticsExtension.decodePhenotype(encodedLook).orElseThrow().equals(childLook),
                 "phenotype wire codec round-trips every inherited appearance field");
+        var smallModelScale=MFRaceGeneticsExtension.modelScale(
+                MFRaceGeneticsExtension.founderPhenotype(MFRaceGeneticsExtension.Race.GOBLIN, 17L));
+        var giantModelScale=MFRaceGeneticsExtension.modelScale(
+                MFRaceGeneticsExtension.founderPhenotype(MFRaceGeneticsExtension.Race.GIANT, 18L));
+        check(smallModelScale.height() < giantModelScale.height(),
+                "resident model stature follows racial phenotype height");
+        check(smallModelScale.width() >= 0.80F && smallModelScale.width() <= 1.20F
+                && giantModelScale.width() >= 0.80F && giantModelScale.width() <= 1.20F,
+                "resident model build scale remains bounded");
         check(MFRaceGeneticsExtension.decodePhenotype("").isEmpty()
                 && MFRaceGeneticsExtension.decodePhenotype("invalid").isEmpty(),
                 "empty and malformed phenotype packets are safely ignored");
