@@ -10,6 +10,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import com.medievalfactions.domain.MFRaceGeneticsExtension;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
@@ -22,6 +26,8 @@ import java.util.UUID;
 
 /** Visible resident linked to a persistent citizen record; server plans drive vanilla path navigation. */
 public final class MFResidentEntity extends MFAnimatedMob {
+    private static final EntityDataAccessor<String> PHENOTYPE_DATA =
+            SynchedEntityData.defineId(MFResidentEntity.class, EntityDataSerializers.STRING);
     private UUID citizenId;
     private BlockPos lastNavigationTarget;
     private String activeActionTrigger;
@@ -34,6 +40,16 @@ public final class MFResidentEntity extends MFAnimatedMob {
         setPersistenceRequired();
     }
     public UUID citizenId() { return citizenId; }
+
+    /** Client-readable inherited appearance snapshot synchronized by vanilla entity data. */
+    public java.util.Optional<MFRaceGeneticsExtension.Phenotype> phenotypeSnapshot() {
+        return MFRaceGeneticsExtension.decodePhenotype(entityData.get(PHENOTYPE_DATA));
+    }
+
+    @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(PHENOTYPE_DATA, "");
+    }
 
     @Override protected String idleAnimation() { return "animation.guard.idle"; }
     @Override protected String walkAnimation() { return "animation.guard.walk"; }
@@ -59,6 +75,9 @@ public final class MFResidentEntity extends MFAnimatedMob {
         super.tick();
         if (level().isClientSide || citizenId == null || tickCount % 10 != 0 || !(level() instanceof ServerLevel serverLevel)) return;
         var data = MFAdvancedSavedData.get(serverLevel.getServer());
+        String phenotypeWire = data.citizenPhenotype(citizenId)
+                .map(MFRaceGeneticsExtension::encodePhenotype).orElse("");
+        if (!entityData.get(PHENOTYPE_DATA).equals(phenotypeWire)) entityData.set(PHENOTYPE_DATA, phenotypeWire);
         MFWorldSavedData worldData = MFWorldSavedData.get(serverLevel.getServer());
         MFCitizenState citizen = worldData.citizen(citizenId).orElse(null);
         var plan = data.record("citizen_plans", citizenId, MFCitizenSimulation.CitizenPlan.class).orElse(null);
