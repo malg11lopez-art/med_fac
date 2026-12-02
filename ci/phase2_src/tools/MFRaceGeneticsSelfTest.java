@@ -105,6 +105,12 @@ public final class MFRaceGeneticsSelfTest {
         var fatherLook=MFRaceGeneticsExtension.founderPhenotype(b.race(),202L);
         var childLook=MFRaceGeneticsExtension.inheritPhenotype(motherLook,fatherLook,child.race(),303L);
         check(childLook.generation()==1,"appearance generation increments");
+        String encodedLook=MFRaceGeneticsExtension.encodePhenotype(childLook);
+        check(MFRaceGeneticsExtension.decodePhenotype(encodedLook).orElseThrow().equals(childLook),
+                "phenotype wire codec round-trips every inherited appearance field");
+        check(MFRaceGeneticsExtension.decodePhenotype("").isEmpty()
+                && MFRaceGeneticsExtension.decodePhenotype("invalid").isEmpty(),
+                "empty and malformed phenotype packets are safely ignored");
         check(childLook.heightCm()>=90&&childLook.heightCm()<=260,"inherited height remains bounded");
         check(childLook.buildIndex()>=70&&childLook.buildIndex()<=130,"inherited build remains bounded");
         check(childLook.hair()==motherLook.hair()||childLook.hair()==fatherLook.hair(),"hair colour inherited from a parent");
