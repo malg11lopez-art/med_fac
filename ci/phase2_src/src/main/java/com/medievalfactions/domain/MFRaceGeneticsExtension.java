@@ -34,6 +34,30 @@ public final class MFRaceGeneticsExtension {
             if (generation < 0 || generation > 10_000) throw new IllegalArgumentException("invalid phenotype generation");
         }
     }
+    /** Stable wire/storage representation used by resident entity data synchronization. */
+    public static String encodePhenotype(Phenotype phenotype) {
+        if (phenotype == null) return "";
+        return phenotype.heightCm() + ";" + phenotype.buildIndex() + ";" + phenotype.hair().name()
+                + ";" + phenotype.eyes().name() + ";" + phenotype.skin().name() + ";" + phenotype.build().name()
+                + ";" + phenotype.wings() + ";" + phenotype.horns() + ";" + phenotype.scales()
+                + ";" + phenotype.fur() + ";" + phenotype.generation();
+    }
+
+    /** Returns empty for absent or malformed network data; invalid appearance never crashes a client. */
+    public static Optional<Phenotype> decodePhenotype(String encoded) {
+        if (encoded == null || encoded.isBlank()) return Optional.empty();
+        try {
+            String[] p = encoded.split(";", -1);
+            if (p.length != 11) return Optional.empty();
+            return Optional.of(new Phenotype(Integer.parseInt(p[0]), Integer.parseInt(p[1]),
+                    HairColor.valueOf(p[2]), EyeColor.valueOf(p[3]), SkinTone.valueOf(p[4]),
+                    Build.valueOf(p[5]), Boolean.parseBoolean(p[6]), Boolean.parseBoolean(p[7]),
+                    Boolean.parseBoolean(p[8]), Boolean.parseBoolean(p[9]), Integer.parseInt(p[10])));
+        } catch (IllegalArgumentException malformed) {
+            return Optional.empty();
+        }
+    }
+
     /** Fictional inherited susceptibilities; these are not active diagnoses or guaranteed illnesses. */
     public enum Predisposition {
         SUNLIGHT_SENSITIVITY, BLOOD_HUNGER, ARCANE_OVERLOAD, AQUATIC_DEHYDRATION
