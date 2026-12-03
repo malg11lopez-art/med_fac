@@ -698,6 +698,39 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentMealRejectsUnneededAndCrossSettlementRequestsAtomically(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Meal Guard Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create meal guard faction"));
+        var home = world.createSettlement(faction.id(), "Home Pantry")
+                .orElseThrow(() -> new AssertionError("Could not create home pantry"));
+        var other = world.createSettlement(faction.id(), "Other Pantry")
+                .orElseThrow(() -> new AssertionError("Could not create other pantry"));
+        helper.assertTrue(world.addSettlementFood(home.id(), 2L), "Could not stock home pantry");
+        helper.assertTrue(world.addSettlementFood(other.id(), 2L), "Could not stock other pantry");
+
+        MFCitizenState notHungry = MFCitizenState.create(faction.id(), home.id(), "Satisfied Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(90, 10);
+        helper.assertTrue(world.addCitizen(notHungry, faction.primaryRace()), "Could not add resident");
+        helper.assertTrue(!world.feedResident(home.id(), notHungry.id()),
+                "A resident below the hunger threshold must not consume a ration");
+        helper.assertTrue(world.settlement(home.id()).map(s -> s.foodRations() == 2L).orElse(false),
+                "Rejected unnecessary meal must not consume food");
+        helper.assertTrue(world.citizen(notHungry.id()).map(c -> c.hunger() == 10 && c.health() == 90
+                        && c.satisfaction() == 65).orElse(false),
+                "Rejected unnecessary meal must not alter resident needs");
+
+        helper.assertTrue(!world.feedResident(other.id(), notHungry.id()),
+                "A settlement must not feed a citizen registered to another settlement");
+        helper.assertTrue(world.settlement(other.id()).map(s -> s.foodRations() == 2L).orElse(false),
+                "Cross-settlement meal rejection must preserve the other pantry");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentSocializationImprovesBothCitizensAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
         var factions = MFFactionSavedData.get(server);
