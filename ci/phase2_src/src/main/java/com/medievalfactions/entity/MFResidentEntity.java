@@ -7,6 +7,7 @@ import com.medievalfactions.domain.MFGameCatalog.Profession;
 import com.medievalfactions.data.MFWorldSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Items;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -15,6 +16,8 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.RawAnimation;
 
@@ -25,6 +28,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private UUID citizenId;
     private BlockPos lastNavigationTarget;
     private String activeActionTrigger;
+    private long lastSocialInteractionTick = -1L;
+    private long lastMealTick = -1L;
 
     public MFResidentEntity(EntityType<? extends MFResidentEntity> type, Level level) { super(type, level); }
 
@@ -67,9 +72,31 @@ public final class MFResidentEntity extends MFAnimatedMob {
         }
         if (plan.activity() == MFCitizenSimulation.Activity.SOCIALIZE) {
             var neighbours = serverLevel.getEntitiesOfClass(MFResidentEntity.class, getBoundingBox().inflate(8.0D),
-                    other -> other != this && other.citizenId != null);
-            MFResidentEntity neighbour = neighbours.stream().min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
-            if (neighbour != null) getLookControl().setLookAt(neighbour, 10.0F, 40.0F);
+                    other -> other != this && other.citizenId != null
+                            && worldData.citizen(other.citizenId)
+                            .map(otherCitizen -> otherCitizen.status()
+                                    == com.medievalfactions.domain.MFGameCatalog.CitizenStatus.ACTIVE
+                                    && otherCitizen.settlementId().equals(citizen.settlementId()))
+                            .orElse(false));
+            MFResidentEntity neighbour = neighbours.stream()
+                    .min(java.util.Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+            if (neighbour != null) {
+                getLookControl().setLookAt(neighbour, 10.0F, 40.0F);
+                long now = serverLevel.getGameTime();
+                boolean cooldownElapsed = lastSocialInteractionTick < 0L
+                        || now < lastSocialInteractionTick || now - lastSocialInteractionTick >= 600L;
+                // Only the lower UUID initiates the pair interaction, avoiding duplicate rewards
+                // when both residents process their SOCIALIZE schedule in the same server tick.
+                if (citizenId.compareTo(neighbour.citizenId) < 0 && cooldownElapsed
+                        && worldData.socializeCitizens(citizenId, neighbour.citizenId, 1)) {
+                    lastSocialInteractionTick = now;
+                    serverLevel.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.VILLAGER_YES,
+                            net.minecraft.sounds.SoundSource.NEUTRAL, 0.42F,
+                            0.96F + getRandom().nextFloat() * 0.08F);
+                    serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                            getX(), getY() + 1.0D, getZ(), 2, 0.22D, 0.18D, 0.22D, 0.01D);
+                }
+            }
         }
         MFCitizenSimulation.Waypoint destination = plan.destination();
         if (!serverLevel.dimension().location().toString().equals(destination.dimension())) {
@@ -82,24 +109,45 @@ public final class MFResidentEntity extends MFAnimatedMob {
             // Work orders begin only at a compatible, physically present station.
             // Waypoints may identify the workstation block itself or the standing
             // position one block above it.
-            boolean workStartedAtStation = false;
+            boolean workActionCompleted = false;
             if (plan.activity() == MFCitizenSimulation.Activity.WORK) {
-                String stationAtTarget = BuiltInRegistries.BLOCK.getKey(
-                        serverLevel.getBlockState(target).getBlock()).toString();
-                var started = data.startResidentWorkOrder(
-                        worldData, citizenId, stationAtTarget, worldData.simulatedDays());
-                if (started.isEmpty()) {
-                    String stationBelow = BuiltInRegistries.BLOCK.getKey(
-                            serverLevel.getBlockState(target.below()).getBlock()).toString();
-                    started = data.startResidentWorkOrder(
-                            worldData, citizenId, stationBelow, worldData.simulatedDays());
+                if (citizen.profession() == Profession.FARMER) {
+                    workActionCompleted = harvestMatureCrop(serverLevel, worldData, citizen, target)
+                            || harvestMatureCrop(serverLevel, worldData, citizen, target.below());
+                } else {
+                    String stationAtTarget = BuiltInRegistries.BLOCK.getKey(
+                            serverLevel.getBlockState(target).getBlock()).toString();
+                    var started = data.startResidentWorkOrder(
+                            worldData, citizenId, stationAtTarget, worldData.simulatedDays());
+                    if (started.isEmpty()) {
+                        String stationBelow = BuiltInRegistries.BLOCK.getKey(
+                                serverLevel.getBlockState(target.below()).getBlock()).toString();
+                        started = data.startResidentWorkOrder(
+                                worldData, citizenId, stationBelow, worldData.simulatedDays());
+                    }
+                    workActionCompleted = started.isPresent();
                 }
-                workStartedAtStation = started.isPresent();
             }
-            // Do not play a profession-work animation unless a compatible, stocked
-            // workstation accepted the job. Other activities animate at their destination.
-            setActionTrigger(plan.activity() == MFCitizenSimulation.Activity.WORK && !workStartedAtStation
-                    ? null : actionFor(plan.activity(), citizen.profession()));
+            boolean eatActionCompleted = false;
+            if (plan.activity() == MFCitizenSimulation.Activity.EAT) {
+                long now = serverLevel.getGameTime();
+                boolean mealCooldownElapsed = lastMealTick < 0L || now < lastMealTick || now - lastMealTick >= 600L;
+                if (mealCooldownElapsed && worldData.feedResident(citizen.settlementId(), citizenId)) {
+                    lastMealTick = now;
+                    eatActionCompleted = true;
+                    serverLevel.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.GENERIC_EAT,
+                            net.minecraft.sounds.SoundSource.NEUTRAL, 0.48F,
+                            0.94F + getRandom().nextFloat() * 0.12F);
+                    serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                            getX(), getY() + 1.0D, getZ(), 2, 0.18D, 0.16D, 0.18D, 0.01D);
+                } else {
+                    eatActionCompleted = lastMealTick >= 0L && now >= lastMealTick && now - lastMealTick < 40L;
+                }
+            }
+            // Work/eating animations run only after a real crop harvest, accepted station job or consumed meal.
+            boolean actionSucceeded = (plan.activity() != MFCitizenSimulation.Activity.WORK || workActionCompleted)
+                    && (plan.activity() != MFCitizenSimulation.Activity.EAT || eatActionCompleted);
+            setActionTrigger(actionSucceeded ? actionFor(plan.activity(), citizen.profession()) : null);
             data.reportResidentWaypointArrival(serverLevel, citizenId);
             return;
         }
@@ -111,6 +159,53 @@ public final class MFResidentEntity extends MFAnimatedMob {
             getNavigation().moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, speed);
             lastNavigationTarget = target;
         }
+    }
+
+    private static boolean harvestMatureCrop(ServerLevel level, MFWorldSavedData worldData,
+                                              MFCitizenState citizen, BlockPos position) {
+        if (level == null || worldData == null || citizen == null || position == null
+                || citizen.profession() != Profession.FARMER || !level.hasChunkAt(position)) return false;
+        var original = level.getBlockState(position);
+        if (!(original.getBlock() instanceof CropBlock) || !original.hasProperty(CropBlock.AGE)) return false;
+
+        String itemId;
+        long amount;
+        int matureAge;
+        if (original.is(Blocks.WHEAT)) {
+            itemId = BuiltInRegistries.ITEM.getKey(Items.WHEAT).toString();
+            amount = 1L;
+            matureAge = 7;
+        } else if (original.is(Blocks.CARROTS)) {
+            itemId = BuiltInRegistries.ITEM.getKey(Items.CARROT).toString();
+            amount = 2L;
+            matureAge = 7;
+        } else if (original.is(Blocks.POTATOES)) {
+            itemId = BuiltInRegistries.ITEM.getKey(Items.POTATO).toString();
+            amount = 2L;
+            matureAge = 7;
+        } else if (original.is(Blocks.BEETROOTS)) {
+            itemId = BuiltInRegistries.ITEM.getKey(Items.BEETROOT).toString();
+            amount = 1L;
+            matureAge = 3;
+        } else {
+            return false;
+        }
+
+        if (original.getValue(CropBlock.AGE) < matureAge) return false;
+        var replanted = original.setValue(CropBlock.AGE, 0);
+        if (!level.setBlock(position, replanted, 3)) return false;
+        if (!worldData.creditResidentHarvest(citizen.settlementId(), citizen.id(), itemId, amount, 12L)) {
+            level.setBlock(position, original, 3);
+            return false;
+        }
+        // Keep harvest feedback separate from block replacement: play the crop's vanilla break sound
+        // and emit a small success burst without invoking the client-side block-break level event.
+        level.playSound(null, position, net.minecraft.sounds.SoundEvents.CROP_BREAK,
+                net.minecraft.sounds.SoundSource.BLOCKS, 0.72F, 0.96F + level.random.nextFloat() * 0.08F);
+        level.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                position.getX() + 0.5D, position.getY() + 0.65D, position.getZ() + 0.5D,
+                3, 0.18D, 0.12D, 0.18D, 0.01D);
+        return true;
     }
 
     private void setActionTrigger(String nextTrigger) {
@@ -158,6 +253,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         if (citizenId != null) tag.putUUID("mf_citizen_id", citizenId);
+        tag.putLong("mf_last_social_tick", lastSocialInteractionTick);
+        tag.putLong("mf_last_meal_tick", lastMealTick);
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
@@ -165,5 +262,9 @@ public final class MFResidentEntity extends MFAnimatedMob {
         citizenId = tag.hasUUID("mf_citizen_id") ? tag.getUUID("mf_citizen_id") : null;
         lastNavigationTarget = null;
         activeActionTrigger = null;
+        lastSocialInteractionTick = tag.contains("mf_last_social_tick", net.minecraft.nbt.Tag.TAG_LONG)
+                ? tag.getLong("mf_last_social_tick") : -1L;
+        lastMealTick = tag.contains("mf_last_meal_tick", net.minecraft.nbt.Tag.TAG_LONG)
+                ? tag.getLong("mf_last_meal_tick") : -1L;
     }
 }

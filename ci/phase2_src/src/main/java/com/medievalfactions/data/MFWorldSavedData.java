@@ -221,6 +221,91 @@ public final class MFWorldSavedData extends SavedData {
         return true;
     }
 
+    /**
+     * Credits a real farmer harvest and its profession experience as one persistent transaction.
+     * If the worker, settlement, item or inventory capacity is invalid, neither record changes.
+     */
+    public synchronized boolean creditResidentHarvest(UUID settlementId, UUID citizenId,
+                                                        String itemId, long amount, long professionXp) {
+        MFSettlementState settlement = settlements.get(settlementId);
+        MFCitizenState farmer = citizens.get(citizenId);
+        if (settlement == null || farmer == null || !settlement.id().equals(farmer.settlementId())
+                || !settlement.factionId().equals(farmer.factionId())
+                || farmer.profession() != Profession.FARMER || farmer.status() != CitizenStatus.ACTIVE
+                || farmer.ageStage() == AgeStage.BABY || farmer.ageStage() == AgeStage.CHILD
+                || amount <= 0L || amount > 64L || professionXp <= 0L || professionXp > 1_000L
+                || !java.util.Set.of("minecraft:wheat", "minecraft:carrot", "minecraft:potato",
+                        "minecraft:beetroot").contains(itemId)
+                || !settlement.canAccept(itemId, amount)) return false;
+        LinkedHashMap<String, Long> nextStock = new LinkedHashMap<>(settlement.inventory());
+        MFCitizenState nextFarmer;
+        try {
+            nextStock.merge(itemId, amount, Math::addExact);
+            nextFarmer = farmer.awardProfessionXp(professionXp);
+        } catch (ArithmeticException ex) {
+            return false;
+        }
+        settlements.put(settlementId, settlement.withInventory(nextStock));
+        citizens.put(citizenId, nextFarmer);
+        setDirty();
+        return true;
+    }
+
+    /**
+     * Consumes one real settlement ration to feed an active resident.
+     * Hunger, health, satisfaction and stored food are committed together.
+     */
+    public synchronized boolean feedResident(UUID settlementId, UUID citizenId) {
+        MFSettlementState settlement = settlements.get(settlementId);
+        MFCitizenState citizen = citizens.get(citizenId);
+        if (settlement == null || citizen == null || !settlement.id().equals(citizen.settlementId())
+                || !settlement.factionId().equals(citizen.factionId())
+                || citizen.status() != CitizenStatus.ACTIVE
+                || citizen.ageStage() == AgeStage.BABY || citizen.ageStage() == AgeStage.CHILD
+                || citizen.hunger() < 20 || settlement.foodRations() < 1L) return false;
+
+        MFCitizenState fed = citizen.withHealthAndHunger(
+                Math.min(100, citizen.health() + 1), Math.max(0, citizen.hunger() - 35));
+        MFCitizenState rewarded = withSocialSatisfaction(fed, 2);
+        MFSettlementState updatedSettlement = settlement.withFoodRations(settlement.foodRations() - 1L);
+        settlements.put(settlementId, updatedSettlement);
+        citizens.put(citizenId, rewarded);
+        setDirty();
+        return true;
+    }
+
+    /**
+     * Applies one nearby social interaction to two active residents in the same settlement.
+     * Both satisfaction updates are committed together; cross-settlement interactions are rejected.
+     */
+    public synchronized boolean socializeCitizens(UUID firstId, UUID secondId, int satisfactionGain) {
+        if (firstId == null || secondId == null || firstId.equals(secondId)
+                || satisfactionGain < 1 || satisfactionGain > 10) return false;
+        MFCitizenState first = citizens.get(firstId);
+        MFCitizenState second = citizens.get(secondId);
+        if (first == null || second == null || first.status() != CitizenStatus.ACTIVE
+                || second.status() != CitizenStatus.ACTIVE
+                || !first.settlementId().equals(second.settlementId())
+                || !first.factionId().equals(second.factionId())
+                || !settlements.containsKey(first.settlementId())
+                || (first.satisfaction() >= 100 && second.satisfaction() >= 100)) return false;
+
+        MFCitizenState updatedFirst = withSocialSatisfaction(first, satisfactionGain);
+        MFCitizenState updatedSecond = withSocialSatisfaction(second, satisfactionGain);
+        citizens.put(firstId, updatedFirst);
+        citizens.put(secondId, updatedSecond);
+        setDirty();
+        return true;
+    }
+
+    private static MFCitizenState withSocialSatisfaction(MFCitizenState citizen, int gain) {
+        return new MFCitizenState(citizen.id(), citizen.factionId(), citizen.settlementId(), citizen.name(),
+                citizen.race(), citizen.profession(), citizen.ageStage(), citizen.status(), citizen.health(),
+                citizen.hunger(), Math.min(100, citizen.satisfaction() + gain), citizen.dailyWageCopper(),
+                citizen.purseCopper(), citizen.unpaidDays(), citizen.ageDays(), citizen.professionLevel(),
+                citizen.professionXp(), citizen.professionPotential());
+    }
+
     public synchronized boolean adjustSettlementTreasury(UUID settlementId, long deltaCopper) {
         MFSettlementState current = settlements.get(settlementId);
         if (current == null) return false;
