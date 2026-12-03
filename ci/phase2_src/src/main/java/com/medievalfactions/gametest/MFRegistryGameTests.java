@@ -660,6 +660,47 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentSleepScheduleIsAssignedAndPersistedAcrossDays(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Resident Rest Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create resident rest faction"));
+        var settlement = world.createSettlement(faction.id(), "Resting Village")
+                .orElseThrow(() -> new AssertionError("Could not create resident rest settlement"));
+        MFCitizenState resident = MFCitizenState.create(faction.id(), settlement.id(), "Night Watcher",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.GUARD, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(resident, faction.primaryRace()), "Could not register resident for sleep schedule");
+
+        BlockPos bed = helper.absolutePos(new BlockPos(3, 3, 3));
+        String dimension = level.dimension().location().toString();
+        var schedule = new MFCitizenSimulation.CitizenSchedule(resident.id(), List.of(
+                new MFCitizenSimulation.ScheduleEntry(480, MFCitizenSimulation.Activity.WORK,
+                        new MFCitizenSimulation.Waypoint(dimension, bed.getX() + 4, bed.getY(), bed.getZ())),
+                new MFCitizenSimulation.ScheduleEntry(1080, MFCitizenSimulation.Activity.SLEEP,
+                        new MFCitizenSimulation.Waypoint(dimension, bed.getX(), bed.getY(), bed.getZ()))));
+        helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident sleep schedule");
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        advanced.updateScheduledNpcPlans(world, 0);
+
+        helper.assertTrue(advanced.record("citizen_plans", resident.id(),
+                        MFCitizenSimulation.CitizenPlan.class)
+                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.SLEEP
+                                && plan.waypoint().x() == bed.getX()
+                                && plan.waypoint().y() == bed.getY()
+                                && plan.waypoint().z() == bed.getZ()).orElse(false),
+                "Night schedule did not assign the resident's sleep waypoint");
+        helper.assertTrue(advanced.record("citizen_schedules", resident.id(),
+                        MFCitizenSimulation.CitizenSchedule.class).map(schedule::equals).orElse(false),
+                "Resident sleep schedule was not retained in persistent advanced data");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentMealConsumesFoodAndImprovesNeedsAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
