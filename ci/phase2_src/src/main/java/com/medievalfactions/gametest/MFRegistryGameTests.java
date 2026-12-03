@@ -935,6 +935,33 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyRelationshipRequiresMutualConsent(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        var first = new MFAdvancedSystems.Person(firstId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE,
+                adultAge, 95, "Ashford");
+        var second = new MFAdvancedSystems.Person(secondId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE,
+                adultAge, 90, "Ashford");
+        helper.assertTrue(advanced.registerPerson(first), "Could not register first family member");
+        helper.assertTrue(advanced.registerPerson(second), "Could not register second family member");
+
+        helper.assertTrue(advanced.createRelationship(firstId, secondId, 75, true, false, 1L).isEmpty(),
+                "A relationship must not be created without both participants' consent");
+        helper.assertTrue(advanced.count("relationships") == 0,
+                "Rejected relationship proposal must not persist a relationship");
+        helper.assertTrue(advanced.createRelationship(firstId, secondId, 75, true, true, 1L).isPresent(),
+                "A relationship should be created when both adult participants consent");
+        helper.assertTrue(advanced.count("relationships") == 1,
+                "Mutually accepted relationship must be persisted exactly once");
+        helper.succeed();
+    }
+
     private static boolean rejectsSchema(Runnable loader) {
         try {
             loader.run();
