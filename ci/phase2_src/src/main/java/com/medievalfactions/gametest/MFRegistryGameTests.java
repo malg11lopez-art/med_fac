@@ -697,6 +697,61 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentEntityConsumesMealOnlyAfterScheduledArrival(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Resident Meal Runtime", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create resident meal faction"));
+        var settlement = world.createSettlement(faction.id(), "Meal Runtime Village")
+                .orElseThrow(() -> new AssertionError("Could not create meal runtime settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 2L), "Could not stock resident meal pantry");
+        MFCitizenState hungry = MFCitizenState.create(faction.id(), settlement.id(), "Scheduled Diner",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(80, 60);
+        helper.assertTrue(world.addCitizen(hungry, faction.primaryRace()), "Could not register hungry resident");
+
+        BlockPos standing = helper.absolutePos(new BlockPos(2, 3, 2));
+        String dimension = level.dimension().location().toString();
+        var schedule = new MFCitizenSimulation.CitizenSchedule(hungry.id(), List.of(
+                new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.EAT,
+                        new MFCitizenSimulation.Waypoint(dimension,
+                                standing.getX(), standing.getY(), standing.getZ()))));
+        helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident meal schedule");
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        advanced.updateScheduledNpcPlans(world, 0);
+        helper.assertTrue(advanced.record("citizen_plans", hungry.id(),
+                        MFCitizenSimulation.CitizenPlan.class)
+                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.EAT).orElse(false),
+                "Daily scheduler did not create resident meal plan");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct scheduled diner entity");
+        if (resident == null) return;
+        resident.bindCitizen(hungry.id());
+        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not add scheduled diner to GameTest world");
+
+        for (int i = 0; i < 10; i++) resident.tick();
+        helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
+                        && c.health() == 81 && c.satisfaction() == 67).orElse(false),
+                "Resident arrival at scheduled meal waypoint did not consume food and improve needs");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Scheduled resident meal must consume exactly one ration");
+
+        for (int i = 0; i < 30; i++) resident.tick();
+        helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
+                        && c.health() == 81 && c.satisfaction() == 67).orElse(false),
+                "Repeated resident ticks bypassed the meal cooldown");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Repeated resident ticks consumed duplicate meal rations");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentMealRejectsUnneededAndCrossSettlementRequestsAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
