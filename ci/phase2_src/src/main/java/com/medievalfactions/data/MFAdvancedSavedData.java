@@ -133,8 +133,18 @@ public final class MFAdvancedSavedData extends SavedData {
     public synchronized <T> boolean storeSimulationRecord(String bucket, UUID id, T value, Class<T> type) {
         if (bucket == null || id == null || value == null || type == null
                 || !type.isInstance(value) || RECORD_TYPES.get(bucket) != type) return false;
-        put(bucket, id, type.cast(value));
-        return true;
+        // Schedules are keyed by their citizen, not by an independently generated record UUID.
+        // Reject mismatched keys so lookups, replacement and removal remain deterministic.
+        if (value instanceof com.medievalfactions.domain.MFCitizenSimulation.CitizenSchedule schedule
+                && !id.equals(schedule.citizenId())) return false;
+        try {
+            put(bucket, id, type.cast(value));
+            return true;
+        } catch (IllegalStateException capacityReached) {
+            // This public API is a validation boundary: a full bucket rejects the write instead
+            // of leaking an exception into the resident/day simulation tick.
+            return false;
+        }
     }
 
     public synchronized boolean removeSimulationRecord(String bucket, UUID id) {

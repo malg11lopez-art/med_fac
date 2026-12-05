@@ -107,6 +107,20 @@ server_network_target.parent.mkdir(parents=True, exist_ok=True)
 server_network_target.write_text(server_network_overlay.read_text(encoding="utf-8"), encoding="utf-8")
 print("Applied serverbound and clientbound payload registration overlay")
 
+# Compile and execute the reviewed phase2 GameTests against the actual source archive.
+# The phase2 source snapshot is the canonical home for incremental runtime regression tests.
+phase2_gametest_overlay = (
+    Path(__file__).resolve().parent
+    / "phase2_src/src/main/java/com/medievalfactions/gametest/MFRegistryGameTests.java"
+)
+gametest_target = root / "gametest/MFRegistryGameTests.java"
+if not phase2_gametest_overlay.is_file():
+    raise SystemExit("Missing phase2 NeoForge GameTest source overlay")
+gametest_target.parent.mkdir(parents=True, exist_ok=True)
+gametest_target.write_text(phase2_gametest_overlay.read_text(encoding="utf-8"), encoding="utf-8")
+print("Applied phase2 NeoForge GameTest regression suite overlay")
+
+
 # Add the operator-only preview command for all 75 registered SoundEvents.
 overlay_sound = Path(__file__).resolve().parent / "overlays/MFSoundPreview.java"
 preview_target = root / "registry/MFSoundPreview.java"
@@ -186,9 +200,9 @@ test_text = test_source.read_text(encoding="utf-8")
 test_text = test_text.replace('template = "minecraft:empty"', 'template = "empty"')
 test_source.write_text(test_text, encoding="utf-8")
 
-# Write a minimal 1x1x1 all-air structure template (NBT DataVersion 3955).
-# This avoids depending on a vanilla "empty" structure that is not shipped
-# in the NeoForge 1.21.1 GameTest data.
+# Write a 16x8x16 all-air test arena (NBT DataVersion 3955).
+# The larger bounds keep resident entities and their work blocks inside the
+# GameTest's ticking/cleanup area instead of spawning them outside a 1x1 template.
 import gzip
 import struct
 
@@ -201,7 +215,7 @@ def nbt_named(tag_type: int, name: str, payload: bytes) -> bytes:
 
 nbt = bytearray([10]) + nbt_string("")  # root compound
 nbt += nbt_named(3, "DataVersion", struct.pack(">i", 3955))
-nbt += nbt_named(9, "size", bytes([3]) + struct.pack(">i", 3) + struct.pack(">iii", 1, 1, 1))
+nbt += nbt_named(9, "size", bytes([3]) + struct.pack(">i", 3) + struct.pack(">iii", 16, 8, 16))
 palette_compound = nbt_named(8, "Name", nbt_string("minecraft:air")) + bytes([0])
 nbt += nbt_named(9, "palette", bytes([10]) + struct.pack(">i", 1) + palette_compound)
 nbt += nbt_named(9, "blocks", bytes([10]) + struct.pack(">i", 0))
