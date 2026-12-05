@@ -885,6 +885,37 @@ public final class MFRegistryGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 40)
+    public static void dragonGenomesRequireLiveOwnedDragonEntities(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID ownerId = UUID.randomUUID();
+        UUID otherOwnerId = UUID.randomUUID();
+        UUID firstDragonId = UUID.randomUUID();
+        UUID secondDragonId = UUID.randomUUID();
+        helper.assertTrue(advanced.registerCompanion(firstDragonId, ownerId,
+                        MFAdvancedSystems.CompanionSpecies.DRAGON, 50, 100).isPresent(),
+                "Could not register first dragon entity");
+        helper.assertTrue(advanced.registerCompanion(secondDragonId, ownerId,
+                        MFAdvancedSystems.CompanionSpecies.DRAGON, 50, 100).isPresent(),
+                "Could not register second dragon entity");
+        var firstGenome = new MFDragonLifecycle.DragonGenome(MFGameCatalog.Element.FIRE, 75, 68, 80, 55, 45);
+        var secondGenome = new MFDragonLifecycle.DragonGenome(MFGameCatalog.Element.FIRE, 70, 72, 76, 60, 48);
+        helper.assertTrue(advanced.registerDragonGenome(firstDragonId, ownerId, firstGenome),
+                "Owner could not register first dragon genome");
+        helper.assertTrue(advanced.registerDragonGenome(secondDragonId, ownerId, secondGenome),
+                "Owner could not register second dragon genome");
+        helper.assertTrue(!advanced.registerDragonGenome(firstDragonId, otherOwnerId, firstGenome),
+                "A different owner was allowed to overwrite dragon genetics");
+        helper.assertTrue(advanced.breedDragons(otherOwnerId, firstDragonId, secondDragonId, 42L, 10).isEmpty(),
+                "A non-owner was allowed to breed another player's dragons");
+        helper.assertTrue(advanced.record("dragon_genomes", firstDragonId,
+                        MFDragonLifecycle.DragonGenomeRecord.class)
+                        .map(record -> record.ownerId().equals(ownerId) && record.genome().equals(firstGenome))
+                        .orElse(false),
+                "Dragon genome ownership or traits were not preserved");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
     public static void marriageRequiresAndPersistsMutualConsent(GameTestHelper helper) {
         MFAdvancedSavedData advanced = new MFAdvancedSavedData();
         UUID factionId = UUID.randomUUID();
