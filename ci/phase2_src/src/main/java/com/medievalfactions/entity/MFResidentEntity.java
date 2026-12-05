@@ -37,6 +37,9 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private long lastMealTick = -1L;
     private long lastResourceWorkTick = -1L;
     private long lastProfessionWorkTick = -1L;
+    private BlockPos autonomousWorkTarget;
+    private long lastAutonomousWorkSearchTick = -1L;
+    private long autonomousWorkSearchNotBeforeTick = -1L;
 
     public MFResidentEntity(EntityType<? extends MFResidentEntity> type, Level level) { super(type, level); }
 
@@ -118,7 +121,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
         if (plan == null) {
             var directive = data.record("npc_directives", citizenId,
                     com.medievalfactions.domain.MFAdvancedSystems.NpcDirective.class).orElse(null);
-            plan = autonomousPlan(citizen, directive, serverLevel, blockPosition());
+            BlockPos workAnchor = resolveAutonomousWorksite(serverLevel, worldData, citizen, directive);
+            plan = autonomousPlan(citizen, directive, serverLevel, workAnchor);
         }
         if (plan == null) {
             getNavigation().stop(); lastNavigationTarget = null; setActionTrigger(null); return;
@@ -236,6 +240,102 @@ public final class MFResidentEntity extends MFAnimatedMob {
             getNavigation().moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, speed);
             lastNavigationTarget = target;
         }
+    }
+
+    /**
+     * Finds a real, loaded worksite near an unscheduled resident. Searches are bounded and
+     * cached so a large population does not scan the world every entity tick.
+     */
+    private BlockPos resolveAutonomousWorksite(ServerLevel level, MFWorldSavedData worldData,
+                                                MFCitizenState citizen,
+                                                com.medievalfactions.domain.MFAdvancedSystems.NpcDirective directive) {
+        BlockPos origin = blockPosition();
+        if (directive == null || (directive.intent()
+                != com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.WORK
+                && directive.intent() != com.medievalfactions.domain.MFAdvancedSystems.NpcIntent.CONTINUE_WORK)) {
+            return origin;
+        }
+        long now = level.getGameTime();
+        // Spread the first bounded scan across a deterministic 0..90 tick window.
+        // Without this phase offset, every newly spawned resident scans on the same tick.
+        if (autonomousWorkSearchNotBeforeTick < 0L) {
+            autonomousWorkSearchNotBeforeTick = now + Math.floorMod(citizen.id().hashCode(), 10) * 10L;
+        }
+        if (now < autonomousWorkSearchNotBeforeTick) return origin;
+        boolean refresh = autonomousWorkTarget == null || !level.hasChunkAt(autonomousWorkTarget)
+                || lastAutonomousWorkSearchTick < 0L || now < lastAutonomousWorkSearchTick
+                || now - lastAutonomousWorkSearchTick >= 100L;
+        if (refresh) {
+            autonomousWorkTarget = findAutonomousWorksite(level, worldData, citizen, origin);
+            lastAutonomousWorkSearchTick = now;
+        }
+        return autonomousWorkTarget == null ? origin : autonomousWorkTarget;
+    }
+
+    private static BlockPos findAutonomousWorksite(ServerLevel level, MFWorldSavedData worldData,
+                                                     MFCitizenState citizen, BlockPos origin) {
+        if (level == null || worldData == null || citizen == null || origin == null) return origin;
+        var settlement = worldData.settlement(citizen.settlementId()).orElse(null);
+        if (settlement == null) return origin;
+        boolean farmer = citizen.profession() == Profession.FARMER;
+        java.util.Set<String> acceptedStations = new java.util.HashSet<>();
+        if (!farmer) {
+            for (var recipe : com.medievalfactions.domain.MFRecipeCatalog.all()) {
+                if (recipe.profession() != citizen.profession()
+                        || !recipe.inputs().entrySet().stream().allMatch(input ->
+                                settlement.inventory().getOrDefault(input.getKey(), 0L) >= input.getValue())) continue;
+                acceptedStations.addAll(com.medievalfactions.domain.MFWorkstationRules.acceptedStations(recipe.id()));
+            }
+        }
+        boolean hasSeeds = farmer && (settlement.inventory().getOrDefault("minecraft:wheat_seeds", 0L) > 0L
+                || settlement.inventory().getOrDefault("minecraft:carrot", 0L) > 0L
+                || settlement.inventory().getOrDefault("minecraft:potato", 0L) > 0L
+                || settlement.inventory().getOrDefault("minecraft:beetroot_seeds", 0L) > 0L);
+        if (!farmer && acceptedStations.isEmpty()) return origin;
+
+        BlockPos best = null;
+        int bestPriority = Integer.MAX_VALUE;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                for (int dy = -2; dy <= 2; dy++) {
+                    BlockPos candidate = origin.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(candidate)) continue;
+                    var state = level.getBlockState(candidate);
+                    int priority = Integer.MAX_VALUE;
+                    BlockPos destination = candidate;
+                    if (farmer) {
+                        if (state.getBlock() instanceof CropBlock && state.hasProperty(CropBlock.AGE)) {
+                            int age = state.getValue(CropBlock.AGE);
+                            boolean mature = state.is(Blocks.BEETROOTS) ? age >= 3
+                                    : (state.is(Blocks.WHEAT) || state.is(Blocks.CARROTS)
+                                            || state.is(Blocks.POTATOES)) && age >= 7;
+                            if (mature) priority = 0;
+                        } else if (hasSeeds && state.isAir()
+                                && level.getBlockState(candidate.below()).is(Blocks.FARMLAND)) {
+                            priority = 1;
+                        }
+                    } else {
+                        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                        if (acceptedStations.contains(blockId)) {
+                            BlockPos standing = candidate.above();
+                            if (level.hasChunkAt(standing) && level.getBlockState(standing).isAir()) {
+                                destination = standing;
+                                priority = 0;
+                            }
+                        }
+                    }
+                    if (priority == Integer.MAX_VALUE) continue;
+                    double distance = origin.distSqr(destination);
+                    if (priority < bestPriority || (priority == bestPriority && distance < bestDistance)) {
+                        best = destination;
+                        bestPriority = priority;
+                        bestDistance = distance;
+                    }
+                }
+            }
+        }
+        return best == null ? origin : best;
     }
 
     /**
