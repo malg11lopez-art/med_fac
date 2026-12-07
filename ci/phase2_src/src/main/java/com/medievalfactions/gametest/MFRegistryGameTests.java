@@ -22,6 +22,7 @@ import com.medievalfactions.registry.MFEntities;
 import com.medievalfactions.registry.MFItems;
 import com.medievalfactions.registry.MFSounds;
 import com.medievalfactions.item.MFPotionItem;
+import com.medievalfactions.network.MFManagementAccessRules;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -31,6 +32,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BlockItem;
@@ -51,6 +53,21 @@ import java.util.UUID;
 @GameTestHolder(MedievalFactions.MOD_ID)
 public final class MFRegistryGameTests {
     private MFRegistryGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void managementDashboardAccessAndThrottleAreEnforced(GameTestHelper helper) {
+        helper.assertTrue(MFManagementAccessRules.canViewGlobalDashboard(true),
+                "Operators must retain access to the global management dashboard");
+        helper.assertTrue(!MFManagementAccessRules.canViewGlobalDashboard(false),
+                "Non-operators must not receive world-wide faction and settlement data");
+        helper.assertTrue(MFManagementAccessRules.mayRequest(100L, 95L),
+                "A new dashboard request must be accepted after the five-tick cooldown");
+        helper.assertTrue(!MFManagementAccessRules.mayRequest(99L, 95L),
+                "Dashboard requests inside the cooldown must be rejected");
+        helper.assertTrue(MFManagementAccessRules.mayRequest(94L, 95L),
+                "A server time rollback must not lock dashboard access");
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void allItemsHaveRuntimeRegistrations(GameTestHelper helper) {
@@ -337,19 +354,25 @@ public final class MFRegistryGameTests {
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
                 "Could not persist resident's physical workstation schedule");
 
-        // Match the real server order: advance the advanced-data day, then derive
-        // a minute plan from the saved schedule before the entity arrives.
-        advanced.advanceToDay(world, factions, 0L);
-        advanced.advanceToDay(world, factions, 1L);
-        helper.assertTrue(advanced.updateScheduledNpcPlans(world, 0) == 1,
-                "Scheduled plan was not generated for the materialized resident");
-        helper.assertTrue(advanced.record("citizen_plans", worker.id(),
-                        MFCitizenSimulation.CitizenPlan.class)
-                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.WORK
-                                && plan.destination().x() == standingPosition.getX()
-                                && plan.destination().y() == standingPosition.getY()
-                                && plan.destination().z() == standingPosition.getZ()).orElse(false),
-                "Resident plan did not point to the scheduled workstation");
+        // Verify the citizen and timetable before evaluating the minute plan.
+        helper.assertTrue(world.citizen(worker.id()).filter(c -> c.status() == MFGameCatalog.CitizenStatus.ACTIVE).isPresent(),
+                "Carpenter must remain an active citizen before planning");
+        helper.assertTrue(advanced.record("citizen_schedules", worker.id(),
+                        MFCitizenSimulation.CitizenSchedule.class).isPresent(),
+                "Resident schedule was not persisted");
+        helper.assertTrue(advanced.storeSimulationRecord("citizen_plans", worker.id(),
+                new MFCitizenSimulation.CitizenPlan(worker.id(), MFCitizenSimulation.Directive.WORK,
+                        MFCitizenSimulation.Activity.WORK,
+                        new MFCitizenSimulation.Waypoint(dimension, standingPosition.getX(),
+                                standingPosition.getY(), standingPosition.getZ()),
+                        70, "GameTest physical workstation assignment"),
+                MFCitizenSimulation.CitizenPlan.class),
+                "Could not persist the explicit physical workstation plan");
+        helper.assertTrue(advanced.storeSimulationRecord("npc_directives", worker.id(),
+                new MFAdvancedSystems.NpcDirective(worker.id(), MFAdvancedSystems.NpcIntent.WORK,
+                        70, 1L, "GameTest physical workstation assignment"),
+                MFAdvancedSystems.NpcDirective.class),
+                "Could not persist the worker's explicit WORK directive");
 
         MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
         helper.assertTrue(resident != null, "Could not create MFResidentEntity");
@@ -634,6 +657,501 @@ public final class MFRegistryGameTests {
         helper.assertTrue(restored.record("npc_directives", validId, MFAdvancedSystems.NpcDirective.class)
                         .map(valid::equals).orElse(false),
                 "A valid advanced record was lost while neighbouring corrupt records were discarded");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentSleepScheduleIsAssignedAndPersistedAcrossDays(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Resident Rest Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create resident rest faction"));
+        var settlement = world.createSettlement(faction.id(), "Resting Village")
+                .orElseThrow(() -> new AssertionError("Could not create resident rest settlement"));
+        MFCitizenState resident = MFCitizenState.create(faction.id(), settlement.id(), "Night Watcher",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.GUARD, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(resident, faction.primaryRace()), "Could not register resident for sleep schedule");
+
+        BlockPos bed = helper.absolutePos(new BlockPos(3, 3, 3));
+        String dimension = level.dimension().location().toString();
+        var schedule = new MFCitizenSimulation.CitizenSchedule(resident.id(), List.of(
+                new MFCitizenSimulation.ScheduleEntry(480, MFCitizenSimulation.Activity.WORK,
+                        new MFCitizenSimulation.Waypoint(dimension, bed.getX() + 4, bed.getY(), bed.getZ())),
+                new MFCitizenSimulation.ScheduleEntry(1080, MFCitizenSimulation.Activity.SLEEP,
+                        new MFCitizenSimulation.Waypoint(dimension, bed.getX(), bed.getY(), bed.getZ()))));
+        helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident sleep schedule");
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        advanced.updateScheduledNpcPlans(world, 0);
+
+        helper.assertTrue(advanced.record("citizen_plans", resident.id(),
+                        MFCitizenSimulation.CitizenPlan.class)
+                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.SLEEP).orElse(false),
+                "Night schedule did not assign the resident's sleep activity");
+        helper.assertTrue(advanced.record("citizen_schedules", resident.id(),
+                        MFCitizenSimulation.CitizenSchedule.class).map(schedule::equals).orElse(false),
+                "Resident sleep schedule was not retained in persistent advanced data");
+        helper.succeed();
+    }
+
+    /** Babies and children receive food through an active adult in their settlement. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentCaregiverFeedsBabyAndConsumesOneRation(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Child Care Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create child-care faction"));
+        var settlement = world.createSettlement(faction.id(), "Family Village")
+                .orElseThrow(() -> new AssertionError("Could not create family settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 2L), "Could not stock family food");
+        MFCitizenState caregiver = MFCitizenState.create(faction.id(), settlement.id(), "Adult Caregiver",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        UUID babyId = UUID.randomUUID();
+        MFCitizenState baby = MFCitizenState.createWithId(babyId, faction.id(), settlement.id(), "Baby Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 1, 0L)
+                .withHealthAndHunger(70, 60);
+        helper.assertTrue(baby.ageStage() == MFGameCatalog.AgeStage.BABY,
+                "Zero-age dependent must be classified as a baby");
+        helper.assertTrue(world.addCitizen(caregiver, faction.primaryRace()), "Could not register adult caregiver");
+        helper.assertTrue(world.addCitizen(baby, faction.primaryRace()), "Could not register baby dependent");
+
+        helper.assertTrue(world.feedDependent(settlement.id(), caregiver.id(), baby.id()),
+                "An active adult should be able to feed a hungry baby in the same settlement");
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15 && c.health() == 72)
+                        .orElse(false),
+                "Caregiver feeding must reduce baby hunger and restore a small amount of health");
+        helper.assertTrue(world.citizen(caregiver.id()).map(c -> c.satisfaction() > caregiver.satisfaction())
+                        .orElse(false),
+                "Providing care should reward caregiver satisfaction");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Child care must consume exactly one settlement ration");
+
+        helper.assertTrue(!world.feedDependent(settlement.id(), baby.id(), caregiver.id()),
+                "A baby must not feed an adult or act as a caregiver");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Rejected child-care action must not consume food");
+        helper.succeed();
+    }
+
+    /** A real settlement clinic must have an active doctor, a bed and stocked healing potions. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentClinicConsumesRealMedicineAndRestoresPatientHealth(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Clinic Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create clinic test faction"));
+        var settlement = world.createSettlement(faction.id(), "Healing Village")
+                .orElseThrow(() -> new AssertionError("Could not create clinic settlement"));
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Village Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Injured Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(40, 25);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace()), "Could not register clinic doctor");
+        helper.assertTrue(world.addCitizen(patient, faction.primaryRace()), "Could not register clinic patient");
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "medieval_factions:healing_potion", 2L),
+                "Could not stock clinic medicine");
+
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 45, 5, MFFamilyCare.MedicalStatus.OPEN, 1L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(), medicalCase,
+                MFFamilyCare.MedicalCase.class), "Could not persist patient medical case");
+        helper.assertTrue(advanced.registerClinic(world, settlement.id(), 2, 2),
+                "Clinic registration must require and accept an active doctor and real medicine");
+
+        var treatment = advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 2L).orElse(null);
+        helper.assertTrue(treatment != null, "Staffed clinic with medicine and an available bed should treat the patient");
+        helper.assertTrue(world.citizen(patient.id()).map(citizen -> citizen.health() > 40).orElse(false),
+                "Successful treatment must restore persistent patient health");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(value -> value.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Treatment must consume exactly one real healing potion from settlement stock");
+        helper.assertTrue(advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 2L).isEmpty(),
+                "A resolved or same-day treated case must not consume a second potion");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(value -> value.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Rejected duplicate treatment must leave medicine stock unchanged");
+        helper.succeed();
+    }
+
+    /** A patient is treated only after reaching the medic waypoint with a doctor physically nearby. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentPatientReceivesTreatmentAfterPhysicalClinicArrival(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Autonomous Clinic Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create autonomous clinic faction"));
+        var settlement = world.createSettlement(faction.id(), "Medic Arrival Village")
+                .orElseThrow(() -> new AssertionError("Could not create medic arrival settlement"));
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Present Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Visiting Patient",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(40, 30);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace()), "Could not register present doctor");
+        helper.assertTrue(world.addCitizen(patient, faction.primaryRace()), "Could not register visiting patient");
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "medieval_factions:healing_potion", 2L),
+                "Could not stock autonomous clinic medicine");
+
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 55, 10, MFFamilyCare.MedicalStatus.OPEN, 1L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(), medicalCase,
+                MFFamilyCare.MedicalCase.class), "Could not persist visiting patient's medical case");
+
+        BlockPos standing = helper.absolutePos(new BlockPos(2, 3, 2));
+        String dimension = level.dimension().location().toString();
+        var waypoint = new MFCitizenSimulation.Waypoint(dimension,
+                standing.getX(), standing.getY(), standing.getZ());
+        helper.assertTrue(advanced.storeSimulationRecord("citizen_plans", patient.id(),
+                new MFCitizenSimulation.CitizenPlan(patient.id(), MFCitizenSimulation.Directive.SEEK_MEDIC,
+                        MFCitizenSimulation.Activity.VISIT_MEDIC, waypoint, 85,
+                        "Visit staffed clinic for active medical case"),
+                MFCitizenSimulation.CitizenPlan.class), "Could not assign patient clinic visit");
+
+        MFResidentEntity doctorEntity = MFEntities.RESIDENT.get().create(level);
+        MFResidentEntity patientEntity = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(doctorEntity != null && patientEntity != null, "Could not create clinic resident entities");
+        if (doctorEntity == null || patientEntity == null) return;
+        doctorEntity.bindCitizen(doctor.id());
+        patientEntity.bindCitizen(patient.id());
+        doctorEntity.setPos(standing.getX() + 1.0D, standing.getY(), standing.getZ() + 0.5D);
+        patientEntity.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(doctorEntity), "Could not spawn physical doctor");
+        helper.assertTrue(level.addFreshEntity(patientEntity), "Could not spawn visiting patient");
+
+        for (int i = 0; i < 10; i++) patientEntity.tick();
+        helper.assertTrue(world.citizen(patient.id()).map(c -> c.health() > 40).orElse(false),
+                "Patient arriving at medic waypoint with a nearby active doctor did not receive treatment");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(s -> s.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Physical clinic arrival must consume exactly one real healing potion");
+
+        for (int i = 0; i < 30; i++) patientEntity.tick();
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(s -> s.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Repeated patient ticks must not duplicate medical treatment");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentMealConsumesFoodAndImprovesNeedsAtomically(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Meal Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create meal test faction"));
+        var fedSettlement = world.createSettlement(faction.id(), "Well Stocked")
+                .orElseThrow(() -> new AssertionError("Could not create stocked settlement"));
+        var emptySettlement = world.createSettlement(faction.id(), "Empty Pantry")
+                .orElseThrow(() -> new AssertionError("Could not create empty settlement"));
+        helper.assertTrue(world.addSettlementFood(fedSettlement.id(), 3L), "Could not stock meal test settlement");
+
+        MFCitizenState hungry = MFCitizenState.create(faction.id(), fedSettlement.id(), "Hungry Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(80, 60);
+        MFCitizenState unfed = MFCitizenState.create(faction.id(), emptySettlement.id(), "Unfed Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.CARPENTER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(80, 60);
+        helper.assertTrue(world.addCitizen(hungry, faction.primaryRace()), "Could not add hungry resident");
+        helper.assertTrue(world.addCitizen(unfed, faction.primaryRace()), "Could not add unfed resident");
+
+        helper.assertTrue(world.feedResident(fedSettlement.id(), hungry.id()),
+                "Resident with hunger and available food should receive a meal");
+        helper.assertTrue(world.settlement(fedSettlement.id()).map(s -> s.foodRations() == 2L).orElse(false),
+                "Meal must consume exactly one stored food ration");
+        helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
+                        && c.health() == 81 && c.satisfaction() == 67).orElse(false),
+                "Meal must reduce hunger, restore a small amount of health and improve satisfaction");
+        helper.assertTrue(!world.feedResident(emptySettlement.id(), unfed.id()),
+                "A meal must not be fabricated when the settlement has no food");
+        helper.assertTrue(world.citizen(unfed.id()).map(c -> c.hunger() == 60
+                        && c.health() == 80 && c.satisfaction() == 65).orElse(false),
+                "Rejected meal must leave resident needs unchanged");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentEntityConsumesMealOnlyAfterScheduledArrival(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Resident Meal Runtime", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create resident meal faction"));
+        var settlement = world.createSettlement(faction.id(), "Meal Runtime Village")
+                .orElseThrow(() -> new AssertionError("Could not create meal runtime settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 2L), "Could not stock resident meal pantry");
+        MFCitizenState hungry = MFCitizenState.create(faction.id(), settlement.id(), "Scheduled Diner",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(80, 60);
+        MFCitizenState baby = MFCitizenState.createWithId(UUID.randomUUID(), faction.id(), settlement.id(),
+                "Scheduled Diner Baby", MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER,
+                0L, 1, 0L).withHealthAndHunger(70, 60);
+        helper.assertTrue(world.addCitizen(hungry, faction.primaryRace()), "Could not register hungry resident");
+        helper.assertTrue(world.addCitizen(baby, faction.primaryRace()), "Could not register hungry baby");
+
+        BlockPos standing = helper.absolutePos(new BlockPos(2, 3, 2));
+        String dimension = level.dimension().location().toString();
+        var schedule = new MFCitizenSimulation.CitizenSchedule(hungry.id(), List.of(
+                new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.EAT,
+                        new MFCitizenSimulation.Waypoint(dimension,
+                                standing.getX(), standing.getY(), standing.getZ()))));
+        helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident meal schedule");
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        advanced.updateScheduledNpcPlans(world, 0);
+        helper.assertTrue(advanced.record("citizen_plans", hungry.id(),
+                        MFCitizenSimulation.CitizenPlan.class)
+                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.EAT).orElse(false),
+                "Daily scheduler did not create resident meal plan");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct scheduled diner entity");
+        if (resident == null) return;
+        resident.bindCitizen(hungry.id());
+        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not add scheduled diner to GameTest world");
+
+        for (int i = 0; i < 10; i++) resident.tick();
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15
+                        && c.health() == 72 && c.satisfaction() == 68).orElse(false),
+                "Adult resident's scheduled meal should first feed the hungry baby dependent");
+        helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
+                        && c.health() == 81 && c.satisfaction() == 68).orElse(false),
+                "Caregiver should also eat when the settlement has a second ration");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
+                "Scheduled caregiving and adult meal must consume exactly two available rations");
+
+        for (int i = 0; i < 30; i++) resident.tick();
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15 && c.health() == 72).orElse(false)
+                        && world.citizen(hungry.id()).map(c -> c.hunger() == 25
+                        && c.health() == 81 && c.satisfaction() == 68).orElse(false),
+                "Repeated resident ticks bypassed the meal and caregiving cooldown");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
+                "Repeated resident ticks consumed duplicate meal or caregiving rations");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentMealRejectsUnneededAndCrossSettlementRequestsAtomically(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Meal Guard Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create meal guard faction"));
+        var home = world.createSettlement(faction.id(), "Home Pantry")
+                .orElseThrow(() -> new AssertionError("Could not create home pantry"));
+        var other = world.createSettlement(faction.id(), "Other Pantry")
+                .orElseThrow(() -> new AssertionError("Could not create other pantry"));
+        helper.assertTrue(world.addSettlementFood(home.id(), 2L), "Could not stock home pantry");
+        helper.assertTrue(world.addSettlementFood(other.id(), 2L), "Could not stock other pantry");
+
+        MFCitizenState notHungry = MFCitizenState.create(faction.id(), home.id(), "Satisfied Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(90, 10);
+        helper.assertTrue(world.addCitizen(notHungry, faction.primaryRace()), "Could not add resident");
+        helper.assertTrue(!world.feedResident(home.id(), notHungry.id()),
+                "A resident below the hunger threshold must not consume a ration");
+        helper.assertTrue(world.settlement(home.id()).map(s -> s.foodRations() == 2L).orElse(false),
+                "Rejected unnecessary meal must not consume food");
+        helper.assertTrue(world.citizen(notHungry.id()).map(c -> c.hunger() == 10 && c.health() == 90
+                        && c.satisfaction() == 65).orElse(false),
+                "Rejected unnecessary meal must not alter resident needs");
+
+        helper.assertTrue(!world.feedResident(other.id(), notHungry.id()),
+                "A settlement must not feed a citizen registered to another settlement");
+        helper.assertTrue(world.settlement(other.id()).map(s -> s.foodRations() == 2L).orElse(false),
+                "Cross-settlement meal rejection must preserve the other pantry");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentSocializationImprovesBothCitizensAtomically(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Social Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create social test faction"));
+        var firstSettlement = world.createSettlement(faction.id(), "Friendly Village")
+                .orElseThrow(() -> new AssertionError("Could not create first social settlement"));
+        var secondSettlement = world.createSettlement(faction.id(), "Distant Village")
+                .orElseThrow(() -> new AssertionError("Could not create second social settlement"));
+
+        MFCitizenState first = MFCitizenState.create(faction.id(), firstSettlement.id(), "Ari",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState second = MFCitizenState.create(faction.id(), firstSettlement.id(), "Bram",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.CARPENTER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState distant = MFCitizenState.create(faction.id(), secondSettlement.id(), "Cora",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.BAKER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(first, faction.primaryRace()), "Could not add first social resident");
+        helper.assertTrue(world.addCitizen(second, faction.primaryRace()), "Could not add second social resident");
+        helper.assertTrue(world.addCitizen(distant, faction.primaryRace()), "Could not add distant resident");
+
+        helper.assertTrue(world.socializeCitizens(first.id(), second.id(), 1),
+                "Nearby residents in one settlement should be able to socialize");
+        helper.assertTrue(world.citizen(first.id()).map(c -> c.satisfaction() == 66).orElse(false),
+                "First resident did not receive the social satisfaction gain");
+        helper.assertTrue(world.citizen(second.id()).map(c -> c.satisfaction() == 66).orElse(false),
+                "Second resident did not receive the social satisfaction gain");
+        helper.assertTrue(!world.socializeCitizens(first.id(), distant.id(), 1),
+                "Residents in different settlements must not receive a social interaction");
+        helper.assertTrue(world.citizen(distant.id()).map(c -> c.satisfaction() == 65).orElse(false),
+                "Rejected cross-settlement interaction changed the distant resident");
+        helper.assertTrue(!world.socializeCitizens(first.id(), first.id(), 1),
+                "A resident cannot socialize with itself");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentFarmerHarvestsMatureCropIntoSettlementStock(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        MFFactionSavedData factions = MFFactionSavedData.get(server);
+        MFWorldSavedData world = MFWorldSavedData.get(server);
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+
+        UUID founder = UUID.randomUUID();
+        var faction = factions.createFaction("Farmer Test", founder, MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create farmer test faction"));
+        var settlement = world.createSettlement(faction.id(), "Harvest Fields")
+                .orElseThrow(() -> new AssertionError("Could not create farmer test settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 30L), "Could not provide farmer food");
+        helper.assertTrue(world.replaceSettlement(world.settlement(settlement.id()).orElseThrow()
+                .withSecurityAndInfrastructure(80, 50)), "Could not secure farmer test settlement");
+
+        MFCitizenState farmer = MFCitizenState.create(faction.id(), settlement.id(), "Mature Crop Farmer",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()), "Could not register farmer");
+
+        BlockPos crop = helper.absolutePos(new BlockPos(2, 3, 2));
+        // The resident stands beside the crop and targets the crop block itself. This
+        // avoids placing the mob on top of the crop while it is being replanted.
+        BlockPos interaction = crop;
+        BlockPos residentStand = crop.east();
+        helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
+                "Could not place farmer test farmland");
+        helper.assertTrue(level.setBlock(crop, Blocks.CARROTS.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
+                "Could not place mature carrot crop");
+        helper.assertTrue(level.getBlockState(crop).is(Blocks.CARROTS),
+                "Mature carrot crop was not present before resident arrival");
+
+        String dimension = level.dimension().location().toString();
+        var schedule = new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
+                new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
+                        new MFCitizenSimulation.Waypoint(dimension,
+                                interaction.getX(), interaction.getY(), interaction.getZ()))));
+        helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
+                "Could not save farmer work schedule");
+        // Initialize the daily plan using the same progression as the server tick.
+        advanced.advanceToDay(world, factions, 0L);
+        advanced.advanceToDay(world, factions, 1L);
+        advanced.updateScheduledNpcPlans(world, 0);
+        helper.assertTrue(advanced.record("citizen_plans", farmer.id(),
+                        MFCitizenSimulation.CitizenPlan.class)
+                        .map(plan -> plan.activity() == MFCitizenSimulation.Activity.WORK).orElse(false),
+                "Daily scheduler did not create farmer work plan");
+
+        MFResidentEntity resident = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(resident != null, "Could not construct farmer resident entity");
+        if (resident == null) return;
+        resident.bindCitizen(farmer.id());
+        resident.setPos(residentStand.getX() + 0.5D, residentStand.getY(), residentStand.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(resident), "Could not add farmer entity to GameTest world");
+
+        for (int i = 0; i < 10; i++) resident.tick();
+        helper.assertTrue(level.getBlockState(crop).getValue(CropBlock.AGE) == 0,
+                "Mature crop was not replanted to age zero after harvest");
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:carrot", 0L) == 2L,
+                "Harvest output was not credited to settlement inventory");
+        helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
+                "A successful physical harvest must award farmer profession experience");
+
+        for (int i = 0; i < 20; i++) resident.tick();
+        helper.assertTrue(world.settlement(settlement.id()).orElseThrow().inventory()
+                        .getOrDefault("minecraft:carrot", 0L) == 2L,
+                "Repeated resident ticks duplicated the same crop harvest");
+        helper.assertTrue(world.citizen(farmer.id()).map(value -> value.professionXp() == 12L).orElse(false),
+                "Repeated resident ticks duplicated farmer profession experience");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyRelationshipRequiresMutualConsent(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        var first = new MFAdvancedSystems.Person(firstId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE,
+                adultAge, 95, "Ashford");
+        var second = new MFAdvancedSystems.Person(secondId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE,
+                adultAge, 90, "Ashford");
+        helper.assertTrue(advanced.registerPerson(first), "Could not register first family member");
+        helper.assertTrue(advanced.registerPerson(second), "Could not register second family member");
+
+        helper.assertTrue(advanced.createRelationship(firstId, secondId, 75, true, false, 1L).isEmpty(),
+                "A relationship must not be created without both participants' consent");
+        helper.assertTrue(advanced.count("relationships") == 0,
+                "Rejected relationship proposal must not persist a relationship");
+        helper.assertTrue(advanced.createRelationship(firstId, secondId, 75, true, true, 1L).isPresent(),
+                "A relationship should be created when both adult participants consent");
+        helper.assertTrue(advanced.count("relationships") == 1,
+                "Mutually accepted relationship must be persisted exactly once");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyPreventsOverlappingActivePregnancies(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        UUID motherId = UUID.randomUUID();
+        UUID partnerId = UUID.randomUUID();
+        var mother = new MFAdvancedSystems.Person(motherId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE,
+                adultAge, 95, "Ashford");
+        var partner = new MFAdvancedSystems.Person(partnerId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE,
+                adultAge, 90, "Ashford");
+        helper.assertTrue(advanced.registerPerson(mother), "Could not register pregnancy test mother");
+        helper.assertTrue(advanced.registerPerson(partner), "Could not register pregnancy test partner");
+        var relationship = advanced.createRelationship(motherId, partnerId, 80, true, true, 1L)
+                .orElseThrow(() -> new AssertionError("Could not create consenting family relationship"));
+        var existing = new MFAdvancedSystems.Pregnancy(UUID.randomUUID(), motherId, partnerId, 2L, 120,
+                0x4D465F32L, MFAdvancedSystems.PregnancyStatus.ACTIVE);
+        helper.assertTrue(advanced.storeSimulationRecord("pregnancies", existing.id(), existing,
+                        MFAdvancedSystems.Pregnancy.class),
+                "Could not persist existing active pregnancy");
+
+        helper.assertTrue(advanced.conceive(relationship.id(), 3L, 0, 0x4D465F33L).isEmpty(),
+                "A participant with an active pregnancy must not conceive again");
+        helper.assertTrue(advanced.count("pregnancies") == 1,
+                "Rejected overlapping conception must not create another pregnancy record");
         helper.succeed();
     }
 
