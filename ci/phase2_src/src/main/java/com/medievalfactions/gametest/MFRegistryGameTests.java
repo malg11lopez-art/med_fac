@@ -698,6 +698,52 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** A real settlement clinic must have an active doctor, a bed and stocked healing potions. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentClinicConsumesRealMedicineAndRestoresPatientHealth(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Clinic Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create clinic test faction"));
+        var settlement = world.createSettlement(faction.id(), "Healing Village")
+                .orElseThrow(() -> new AssertionError("Could not create clinic settlement"));
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Village Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Injured Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(40, 25);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace()), "Could not register clinic doctor");
+        helper.assertTrue(world.addCitizen(patient, faction.primaryRace()), "Could not register clinic patient");
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "medieval_factions:healing_potion", 2L),
+                "Could not stock clinic medicine");
+
+        MFAdvancedSavedData advanced = MFAdvancedSavedData.get(server);
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 45, 5, MFFamilyCare.MedicalStatus.OPEN, 1L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(), medicalCase,
+                MFFamilyCare.MedicalCase.class), "Could not persist patient medical case");
+        helper.assertTrue(advanced.registerClinic(world, settlement.id(), 2, 2),
+                "Clinic registration must require and accept an active doctor and real medicine");
+
+        var treatment = advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 2L).orElse(null);
+        helper.assertTrue(treatment != null, "Staffed clinic with medicine and an available bed should treat the patient");
+        helper.assertTrue(world.citizen(patient.id()).map(citizen -> citizen.health() > 40).orElse(false),
+                "Successful treatment must restore persistent patient health");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(value -> value.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Treatment must consume exactly one real healing potion from settlement stock");
+        helper.assertTrue(advanced.treatMedicalCase(world, medicalCase.id(), settlement.id(), 2L).isEmpty(),
+                "A resolved or same-day treated case must not consume a second potion");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(value -> value.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Rejected duplicate treatment must leave medicine stock unchanged");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentMealConsumesFoodAndImprovesNeedsAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
