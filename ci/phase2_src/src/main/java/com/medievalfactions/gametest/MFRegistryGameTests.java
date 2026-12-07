@@ -698,6 +698,47 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** Babies and children receive food through an active adult in their settlement. */
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void residentCaregiverFeedsBabyAndConsumesOneRation(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var faction = factions.createFaction("Child Care Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create child-care faction"));
+        var settlement = world.createSettlement(faction.id(), "Family Village")
+                .orElseThrow(() -> new AssertionError("Could not create family settlement"));
+        helper.assertTrue(world.addSettlementFood(settlement.id(), 2L), "Could not stock family food");
+        MFCitizenState caregiver = MFCitizenState.create(faction.id(), settlement.id(), "Adult Caregiver",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        UUID babyId = UUID.randomUUID();
+        MFCitizenState baby = MFCitizenState.createWithId(babyId, faction.id(), settlement.id(), "Baby Resident",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 1, 0L)
+                .withHealthAndHunger(70, 60);
+        helper.assertTrue(baby.ageStage() == MFGameCatalog.AgeStage.BABY,
+                "Zero-age dependent must be classified as a baby");
+        helper.assertTrue(world.addCitizen(caregiver, faction.primaryRace()), "Could not register adult caregiver");
+        helper.assertTrue(world.addCitizen(baby, faction.primaryRace()), "Could not register baby dependent");
+
+        helper.assertTrue(world.feedDependent(settlement.id(), caregiver.id(), baby.id()),
+                "An active adult should be able to feed a hungry baby in the same settlement");
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15 && c.health() == 72)
+                        .orElse(false),
+                "Caregiver feeding must reduce baby hunger and restore a small amount of health");
+        helper.assertTrue(world.citizen(caregiver.id()).map(c -> c.satisfaction() > caregiver.satisfaction())
+                        .orElse(false),
+                "Providing care should reward caregiver satisfaction");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Child care must consume exactly one settlement ration");
+
+        helper.assertTrue(!world.feedDependent(settlement.id(), baby.id(), caregiver.id()),
+                "A baby must not feed an adult or act as a caregiver");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
+                "Rejected child-care action must not consume food");
+        helper.succeed();
+    }
+
     /** A real settlement clinic must have an active doctor, a bed and stocked healing potions. */
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentClinicConsumesRealMedicineAndRestoresPatientHealth(GameTestHelper helper) {
