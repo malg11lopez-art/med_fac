@@ -837,7 +837,11 @@ public final class MFRegistryGameTests {
         MFCitizenState hungry = MFCitizenState.create(faction.id(), settlement.id(), "Scheduled Diner",
                 MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
                 MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(80, 60);
+        MFCitizenState baby = MFCitizenState.createWithId(UUID.randomUUID(), faction.id(), settlement.id(),
+                "Scheduled Diner Baby", MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER,
+                0L, 1, 0L).withHealthAndHunger(70, 60);
         helper.assertTrue(world.addCitizen(hungry, faction.primaryRace()), "Could not register hungry resident");
+        helper.assertTrue(world.addCitizen(baby, faction.primaryRace()), "Could not register hungry baby");
 
         BlockPos standing = helper.absolutePos(new BlockPos(2, 3, 2));
         String dimension = level.dimension().location().toString();
@@ -862,18 +866,22 @@ public final class MFRegistryGameTests {
         helper.assertTrue(level.addFreshEntity(resident), "Could not add scheduled diner to GameTest world");
 
         for (int i = 0; i < 10; i++) resident.tick();
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15
+                        && c.health() == 72 && c.satisfaction() == 68).orElse(false),
+                "Adult resident's scheduled meal should first feed the hungry baby dependent");
         helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
                         && c.health() == 81 && c.satisfaction() == 67).orElse(false),
-                "Resident arrival at scheduled meal waypoint did not consume food and improve needs");
-        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
-                "Scheduled resident meal must consume exactly one ration");
+                "Caregiver should also eat when the settlement has a second ration");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
+                "Scheduled caregiving and adult meal must consume exactly two available rations");
 
         for (int i = 0; i < 30; i++) resident.tick();
-        helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
+        helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15 && c.health() == 72).orElse(false)
+                        && world.citizen(hungry.id()).map(c -> c.hunger() == 25
                         && c.health() == 81 && c.satisfaction() == 67).orElse(false),
-                "Repeated resident ticks bypassed the meal cooldown");
-        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 1L).orElse(false),
-                "Repeated resident ticks consumed duplicate meal rations");
+                "Repeated resident ticks bypassed the meal and caregiving cooldown");
+        helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
+                "Repeated resident ticks consumed duplicate meal or caregiving rations");
         helper.succeed();
     }
 
