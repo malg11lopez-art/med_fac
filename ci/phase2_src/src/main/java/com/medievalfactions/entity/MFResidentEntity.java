@@ -5,6 +5,7 @@ import com.medievalfactions.domain.MFCitizenSimulation;
 import com.medievalfactions.domain.MFCitizenState;
 import com.medievalfactions.domain.MFGameCatalog.Profession;
 import com.medievalfactions.domain.MFGameCatalog.AgeStage;
+import com.medievalfactions.domain.MFFamilyCare;
 import com.medievalfactions.data.MFWorldSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -31,6 +32,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
     private String activeActionTrigger;
     private long lastSocialInteractionTick = -1L;
     private long lastMealTick = -1L;
+    private long lastMedicalTick = -1L;
 
     public MFResidentEntity(EntityType<? extends MFResidentEntity> type, Level level) { super(type, level); }
 
@@ -129,6 +131,40 @@ public final class MFResidentEntity extends MFAnimatedMob {
                     workActionCompleted = started.isPresent();
                 }
             }
+            boolean medicalActionCompleted = false;
+            if (plan.activity() == MFCitizenSimulation.Activity.VISIT_MEDIC) {
+                long now = serverLevel.getGameTime();
+                boolean medicalCooldownElapsed = lastMedicalTick < 0L || now < lastMedicalTick
+                        || now - lastMedicalTick >= 1_200L;
+                if (medicalCooldownElapsed) {
+                    boolean doctorPhysicallyPresent = serverLevel.getEntitiesOfClass(MFResidentEntity.class,
+                                    getBoundingBox().inflate(12.0D), entity -> entity != this && entity.citizenId != null)
+                            .stream().map(entity -> worldData.citizen(entity.citizenId).orElse(null))
+                            .anyMatch(other -> other != null
+                                    && other.status() == com.medievalfactions.domain.MFGameCatalog.CitizenStatus.ACTIVE
+                                    && other.profession() == Profession.DOCTOR
+                                    && other.settlementId().equals(citizen.settlementId()));
+                    if (doctorPhysicallyPresent) {
+                        data.registerClinic(worldData, citizen.settlementId(), 1, 4);
+                        MFFamilyCare.MedicalCase patientCase = data.records("medical_cases", MFFamilyCare.MedicalCase.class)
+                                .stream().filter(medical -> medical.patientId().equals(citizenId))
+                                .filter(medical -> medical.status() != MFFamilyCare.MedicalStatus.RESOLVED
+                                        && medical.status() != MFFamilyCare.MedicalStatus.DECEASED)
+                                .sorted(java.util.Comparator.comparingLong(MFFamilyCare.MedicalCase::openedDay)
+                                        .thenComparing(MFFamilyCare.MedicalCase::id))
+                                .findFirst().orElse(null);
+                        if (patientCase != null && data.treatMedicalCase(worldData, patientCase.id(),
+                                citizen.settlementId(), worldData.simulatedDays()).isPresent()) {
+                            lastMedicalTick = now;
+                            medicalActionCompleted = true;
+                            serverLevel.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.VILLAGER_YES,
+                                    net.minecraft.sounds.SoundSource.NEUTRAL, 0.55F, 1.08F);
+                            serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                                    getX(), getY() + 1.0D, getZ(), 4, 0.25D, 0.2D, 0.25D, 0.01D);
+                        }
+                    }
+                }
+            }
             boolean eatActionCompleted = false;
             if (plan.activity() == MFCitizenSimulation.Activity.EAT) {
                 long now = serverLevel.getGameTime();
@@ -164,7 +200,8 @@ public final class MFResidentEntity extends MFAnimatedMob {
             }
             // Work/eating animations run only after a real crop harvest, accepted station job or consumed meal.
             boolean actionSucceeded = (plan.activity() != MFCitizenSimulation.Activity.WORK || workActionCompleted)
-                    && (plan.activity() != MFCitizenSimulation.Activity.EAT || eatActionCompleted);
+                    && (plan.activity() != MFCitizenSimulation.Activity.EAT || eatActionCompleted)
+                    && (plan.activity() != MFCitizenSimulation.Activity.VISIT_MEDIC || medicalActionCompleted);
             setActionTrigger(actionSucceeded ? actionFor(plan.activity(), citizen.profession()) : null);
             data.reportResidentWaypointArrival(serverLevel, citizenId);
             return;
