@@ -310,6 +310,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
         if (citizenId != null) tag.putUUID("mf_citizen_id", citizenId);
         tag.putLong("mf_last_social_tick", lastSocialInteractionTick);
         tag.putLong("mf_last_meal_tick", lastMealTick);
+        tag.putLong("mf_last_medical_tick", lastMedicalTick);
     }
 
     @Override public void readAdditionalSaveData(CompoundTag tag) {
@@ -321,5 +322,7 @@ public final class MFResidentEntity extends MFAnimatedMob {
                 ? tag.getLong("mf_last_social_tick") : -1L;
         lastMealTick = tag.contains("mf_last_meal_tick", net.minecraft.nbt.Tag.TAG_LONG)
                 ? tag.getLong("mf_last_meal_tick") : -1L;
+        lastMedicalTick = tag.contains("mf_last_medical_tick", net.minecraft.nbt.Tag.TAG_LONG)
+                ? tag.getLong("mf_last_medical_tick") : -1L;
     }
 }
