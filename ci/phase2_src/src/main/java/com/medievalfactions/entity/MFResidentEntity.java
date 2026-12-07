@@ -4,6 +4,7 @@ import com.medievalfactions.data.MFAdvancedSavedData;
 import com.medievalfactions.domain.MFCitizenSimulation;
 import com.medievalfactions.domain.MFCitizenState;
 import com.medievalfactions.domain.MFGameCatalog.Profession;
+import com.medievalfactions.domain.MFGameCatalog.AgeStage;
 import com.medievalfactions.data.MFWorldSavedData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -132,14 +133,31 @@ public final class MFResidentEntity extends MFAnimatedMob {
             if (plan.activity() == MFCitizenSimulation.Activity.EAT) {
                 long now = serverLevel.getGameTime();
                 boolean mealCooldownElapsed = lastMealTick < 0L || now < lastMealTick || now - lastMealTick >= 600L;
-                if (mealCooldownElapsed && worldData.feedResident(citizen.settlementId(), citizenId)) {
-                    lastMealTick = now;
-                    eatActionCompleted = true;
-                    serverLevel.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.GENERIC_EAT,
-                            net.minecraft.sounds.SoundSource.NEUTRAL, 0.48F,
-                            0.94F + getRandom().nextFloat() * 0.12F);
-                    serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
-                            getX(), getY() + 1.0D, getZ(), 2, 0.18D, 0.16D, 0.18D, 0.01D);
+                if (mealCooldownElapsed) {
+                    // A scheduled adult meal is also a caregiving opportunity: hungry dependents
+                    // are served first, then the caregiver eats if the settlement can afford both.
+                    boolean caredForDependent = false;
+                    for (MFCitizenState dependent : worldData.citizens(citizen.settlementId()).stream()
+                            .filter(other -> other.status() == com.medievalfactions.domain.MFGameCatalog.CitizenStatus.ACTIVE
+                                    && (other.ageStage() == AgeStage.BABY || other.ageStage() == AgeStage.CHILD)
+                                    && other.hunger() >= 10)
+                            .sorted(java.util.Comparator.comparingInt(MFCitizenState::hunger).reversed()
+                                    .thenComparing(MFCitizenState::id)).toList()) {
+                        if (worldData.feedDependent(citizen.settlementId(), citizenId, dependent.id())) {
+                            caredForDependent = true;
+                            break;
+                        }
+                    }
+                    boolean caregiverFed = worldData.feedResident(citizen.settlementId(), citizenId);
+                    if (caredForDependent || caregiverFed) {
+                        lastMealTick = now;
+                        eatActionCompleted = true;
+                        serverLevel.playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.GENERIC_EAT,
+                                net.minecraft.sounds.SoundSource.NEUTRAL, 0.48F,
+                                0.94F + getRandom().nextFloat() * 0.12F);
+                        serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.HAPPY_VILLAGER,
+                                getX(), getY() + 1.0D, getZ(), 2, 0.18D, 0.16D, 0.18D, 0.01D);
+                    }
                 } else {
                     eatActionCompleted = lastMealTick >= 0L && now >= lastMealTick && now - lastMealTick < 40L;
                 }
