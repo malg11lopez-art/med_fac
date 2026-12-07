@@ -785,6 +785,71 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    /** A patient is treated only after reaching the medic waypoint with a doctor physically nearby. */
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void residentPatientReceivesTreatmentAfterPhysicalClinicArrival(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var factions = MFFactionSavedData.get(server);
+        var world = MFWorldSavedData.get(server);
+        var advanced = MFAdvancedSavedData.get(server);
+        var faction = factions.createFaction("Autonomous Clinic Test", UUID.randomUUID(), MFGameCatalog.RaceFamily.HUMANS)
+                .orElseThrow(() -> new AssertionError("Could not create autonomous clinic faction"));
+        var settlement = world.createSettlement(faction.id(), "Medic Arrival Village")
+                .orElseThrow(() -> new AssertionError("Could not create medic arrival settlement"));
+        MFCitizenState doctor = MFCitizenState.create(faction.id(), settlement.id(), "Present Doctor",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.DOCTOR, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS));
+        MFCitizenState patient = MFCitizenState.create(faction.id(), settlement.id(), "Visiting Patient",
+                MFGameCatalog.RaceFamily.HUMANS, MFGameCatalog.Profession.FARMER, 0L, 20,
+                MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS)).withHealthAndHunger(40, 30);
+        helper.assertTrue(world.addCitizen(doctor, faction.primaryRace()), "Could not register present doctor");
+        helper.assertTrue(world.addCitizen(patient, faction.primaryRace()), "Could not register visiting patient");
+        helper.assertTrue(world.addSettlementStock(settlement.id(), "medieval_factions:healing_potion", 2L),
+                "Could not stock autonomous clinic medicine");
+
+        var medicalCase = new MFFamilyCare.MedicalCase(UUID.randomUUID(), patient.id(),
+                MFFamilyCare.Condition.INJURY, 55, 10, MFFamilyCare.MedicalStatus.OPEN, 1L, -1L);
+        helper.assertTrue(advanced.storeSimulationRecord("medical_cases", medicalCase.id(), medicalCase,
+                MFFamilyCare.MedicalCase.class), "Could not persist visiting patient's medical case");
+
+        BlockPos standing = helper.absolutePos(new BlockPos(2, 3, 2));
+        String dimension = level.dimension().location().toString();
+        var waypoint = new MFCitizenSimulation.Waypoint(dimension,
+                standing.getX(), standing.getY(), standing.getZ());
+        helper.assertTrue(advanced.storeSimulationRecord("citizen_plans", patient.id(),
+                new MFCitizenSimulation.CitizenPlan(patient.id(), MFCitizenSimulation.Directive.SEEK_MEDIC,
+                        MFCitizenSimulation.Activity.VISIT_MEDIC, waypoint, 85,
+                        "Visit staffed clinic for active medical case"),
+                MFCitizenSimulation.CitizenPlan.class), "Could not assign patient clinic visit");
+
+        MFResidentEntity doctorEntity = MFEntities.RESIDENT.get().create(level);
+        MFResidentEntity patientEntity = MFEntities.RESIDENT.get().create(level);
+        helper.assertTrue(doctorEntity != null && patientEntity != null, "Could not create clinic resident entities");
+        if (doctorEntity == null || patientEntity == null) return;
+        doctorEntity.bindCitizen(doctor.id());
+        patientEntity.bindCitizen(patient.id());
+        doctorEntity.setPos(standing.getX() + 1.0D, standing.getY(), standing.getZ() + 0.5D);
+        patientEntity.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(doctorEntity), "Could not spawn physical doctor");
+        helper.assertTrue(level.addFreshEntity(patientEntity), "Could not spawn visiting patient");
+
+        for (int i = 0; i < 10; i++) patientEntity.tick();
+        helper.assertTrue(world.citizen(patient.id()).map(c -> c.health() > 40).orElse(false),
+                "Patient arriving at medic waypoint with a nearby active doctor did not receive treatment");
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(s -> s.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Physical clinic arrival must consume exactly one real healing potion");
+
+        for (int i = 0; i < 30; i++) patientEntity.tick();
+        helper.assertTrue(world.settlement(settlement.id())
+                        .map(s -> s.inventory().getOrDefault("medieval_factions:healing_potion", 0L) == 1L)
+                        .orElse(false),
+                "Repeated patient ticks must not duplicate medical treatment");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 40)
     public static void residentMealConsumesFoodAndImprovesNeedsAtomically(GameTestHelper helper) {
         var server = helper.getLevel().getServer();
