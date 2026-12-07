@@ -965,6 +965,36 @@ public final class MFRegistryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void familyPreventsOverlappingActivePregnancies(GameTestHelper helper) {
+        MFAdvancedSavedData advanced = new MFAdvancedSavedData();
+        UUID factionId = UUID.randomUUID();
+        long adultAge = MFRaceBiology.adultAgeDays(MFGameCatalog.RaceFamily.HUMANS) + 100L;
+        UUID motherId = UUID.randomUUID();
+        UUID partnerId = UUID.randomUUID();
+        var mother = new MFAdvancedSystems.Person(motherId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.FEMALE,
+                adultAge, 95, "Ashford");
+        var partner = new MFAdvancedSystems.Person(partnerId, factionId, MFGameCatalog.RaceFamily.HUMANS,
+                MFGameCatalog.Affinity.SOLAR, MFGameCatalog.Element.FIRE, MFAdvancedSystems.Sex.MALE,
+                adultAge, 90, "Ashford");
+        helper.assertTrue(advanced.registerPerson(mother), "Could not register pregnancy test mother");
+        helper.assertTrue(advanced.registerPerson(partner), "Could not register pregnancy test partner");
+        var relationship = advanced.createRelationship(motherId, partnerId, 80, true, true, 1L)
+                .orElseThrow(() -> new AssertionError("Could not create consenting family relationship"));
+        var existing = new MFAdvancedSystems.Pregnancy(UUID.randomUUID(), motherId, partnerId, 2L, 120,
+                0x4D465F32L, MFAdvancedSystems.PregnancyStatus.ACTIVE);
+        helper.assertTrue(advanced.storeSimulationRecord("pregnancies", existing.id(), existing,
+                        MFAdvancedSystems.Pregnancy.class),
+                "Could not persist existing active pregnancy");
+
+        helper.assertTrue(advanced.conceive(relationship.id(), 3L, 0, 0x4D465F33L).isEmpty(),
+                "A participant with an active pregnancy must not conceive again");
+        helper.assertTrue(advanced.count("pregnancies") == 1,
+                "Rejected overlapping conception must not create another pregnancy record");
+        helper.succeed();
+    }
+
     private static boolean rejectsSchema(Runnable loader) {
         try {
             loader.run();
