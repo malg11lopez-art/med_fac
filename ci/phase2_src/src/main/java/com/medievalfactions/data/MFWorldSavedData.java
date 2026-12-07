@@ -275,6 +275,39 @@ public final class MFWorldSavedData extends SavedData {
     }
 
     /**
+     * Feeds a baby or child through an active adult resident in the same settlement.
+     * This is a communal-care transaction: one ration, dependent needs and caregiver
+     * satisfaction are committed together, without allowing children to feed themselves.
+     */
+    public synchronized boolean feedDependent(UUID settlementId, UUID caregiverId, UUID dependentId) {
+        if (settlementId == null || caregiverId == null || dependentId == null || caregiverId.equals(dependentId))
+            return false;
+        MFSettlementState settlement = settlements.get(settlementId);
+        MFCitizenState caregiver = citizens.get(caregiverId);
+        MFCitizenState dependent = citizens.get(dependentId);
+        if (settlement == null || caregiver == null || dependent == null
+                || caregiver.status() != CitizenStatus.ACTIVE || dependent.status() != CitizenStatus.ACTIVE
+                || caregiver.ageStage() == AgeStage.BABY || caregiver.ageStage() == AgeStage.CHILD
+                || (dependent.ageStage() != AgeStage.BABY && dependent.ageStage() != AgeStage.CHILD)
+                || !settlement.id().equals(caregiver.settlementId())
+                || !settlement.id().equals(dependent.settlementId())
+                || !settlement.factionId().equals(caregiver.factionId())
+                || !settlement.factionId().equals(dependent.factionId())
+                || dependent.hunger() < 10 || settlement.foodRations() < 1L) return false;
+
+        MFCitizenState fedDependent = withSocialSatisfaction(
+                dependent.withHealthAndHunger(Math.min(100, dependent.health() + 2),
+                        Math.max(0, dependent.hunger() - 45)), 3);
+        MFCitizenState rewardedCaregiver = withSocialSatisfaction(caregiver, 1);
+        MFSettlementState updatedSettlement = settlement.withFoodRations(settlement.foodRations() - 1L);
+        settlements.put(settlementId, updatedSettlement);
+        citizens.put(caregiverId, rewardedCaregiver);
+        citizens.put(dependentId, fedDependent);
+        setDirty();
+        return true;
+    }
+
+    /**
      * Applies one nearby social interaction to two active residents in the same settlement.
      * Both satisfaction updates are committed together; cross-settlement interactions are rejected.
      */
