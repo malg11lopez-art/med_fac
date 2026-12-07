@@ -757,7 +757,7 @@ public final class MFRegistryGameTests {
         var schedule = new MFCitizenSimulation.CitizenSchedule(hungry.id(), List.of(
                 new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.EAT,
                         new MFCitizenSimulation.Waypoint(dimension,
-                                interaction.getX(), interaction.getY(), interaction.getZ()))));
+                                standing.getX(), standing.getY(), standing.getZ()))));
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident meal schedule");
         advanced.advanceToDay(world, factions, 0L);
         advanced.advanceToDay(world, factions, 1L);
@@ -771,7 +771,7 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct scheduled diner entity");
         if (resident == null) return;
         resident.bindCitizen(hungry.id());
-        resident.setPos(residentStand.getX() + 0.5D, residentStand.getY(), residentStand.getZ() + 0.5D);
+        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add scheduled diner to GameTest world");
 
         for (int i = 0; i < 10; i++) resident.tick();
@@ -901,7 +901,7 @@ public final class MFRegistryGameTests {
         var schedule = new MFCitizenSimulation.CitizenSchedule(farmer.id(), List.of(
                 new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.WORK,
                         new MFCitizenSimulation.Waypoint(dimension,
-                                standing.getX(), standing.getY(), standing.getZ()))));
+                                interaction.getX(), interaction.getY(), interaction.getZ()))));
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule),
                 "Could not save farmer work schedule");
         // Initialize the daily plan using the same progression as the server tick.
@@ -917,7 +917,7 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct farmer resident entity");
         if (resident == null) return;
         resident.bindCitizen(farmer.id());
-        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        resident.setPos(residentStand.getX() + 0.5D, residentStand.getY(), residentStand.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add farmer entity to GameTest world");
 
         for (int i = 0; i < 10; i++) resident.tick();
