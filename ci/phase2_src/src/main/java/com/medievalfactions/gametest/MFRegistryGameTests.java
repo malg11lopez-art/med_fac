@@ -757,7 +757,7 @@ public final class MFRegistryGameTests {
         var schedule = new MFCitizenSimulation.CitizenSchedule(hungry.id(), List.of(
                 new MFCitizenSimulation.ScheduleEntry(0, MFCitizenSimulation.Activity.EAT,
                         new MFCitizenSimulation.Waypoint(dimension,
-                                standing.getX(), standing.getY(), standing.getZ()))));
+                                interaction.getX(), interaction.getY(), interaction.getZ()))));
         helper.assertTrue(advanced.saveCitizenSchedule(world, schedule), "Could not save resident meal schedule");
         advanced.advanceToDay(world, factions, 0L);
         advanced.advanceToDay(world, factions, 1L);
@@ -771,7 +771,7 @@ public final class MFRegistryGameTests {
         helper.assertTrue(resident != null, "Could not construct scheduled diner entity");
         if (resident == null) return;
         resident.bindCitizen(hungry.id());
-        resident.setPos(standing.getX() + 0.5D, standing.getY(), standing.getZ() + 0.5D);
+        resident.setPos(residentStand.getX() + 0.5D, residentStand.getY(), residentStand.getZ() + 0.5D);
         helper.assertTrue(level.addFreshEntity(resident), "Could not add scheduled diner to GameTest world");
 
         for (int i = 0; i < 10; i++) resident.tick();
@@ -886,7 +886,10 @@ public final class MFRegistryGameTests {
         helper.assertTrue(world.addCitizen(farmer, faction.primaryRace()), "Could not register farmer");
 
         BlockPos crop = helper.absolutePos(new BlockPos(2, 3, 2));
-        BlockPos standing = crop.above();
+        // The resident stands beside the crop and targets the crop block itself. This
+        // avoids placing the mob on top of the crop while it is being replanted.
+        BlockPos interaction = crop;
+        BlockPos residentStand = crop.east();
         helper.assertTrue(level.setBlock(crop.below(), Blocks.FARMLAND.defaultBlockState(), 3),
                 "Could not place farmer test farmland");
         helper.assertTrue(level.setBlock(crop, Blocks.CARROTS.defaultBlockState().setValue(CropBlock.AGE, 7), 3),
