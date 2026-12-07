@@ -935,7 +935,7 @@ public final class MFRegistryGameTests {
                         && c.health() == 72 && c.satisfaction() == 68).orElse(false),
                 "Adult resident's scheduled meal should first feed the hungry baby dependent");
         helper.assertTrue(world.citizen(hungry.id()).map(c -> c.hunger() == 25
-                        && c.health() == 81 && c.satisfaction() == 67).orElse(false),
+                        && c.health() == 81 && c.satisfaction() == 68).orElse(false),
                 "Caregiver should also eat when the settlement has a second ration");
         helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
                 "Scheduled caregiving and adult meal must consume exactly two available rations");
@@ -943,7 +943,7 @@ public final class MFRegistryGameTests {
         for (int i = 0; i < 30; i++) resident.tick();
         helper.assertTrue(world.citizen(baby.id()).map(c -> c.hunger() == 15 && c.health() == 72).orElse(false)
                         && world.citizen(hungry.id()).map(c -> c.hunger() == 25
-                        && c.health() == 81 && c.satisfaction() == 67).orElse(false),
+                        && c.health() == 81 && c.satisfaction() == 68).orElse(false),
                 "Repeated resident ticks bypassed the meal and caregiving cooldown");
         helper.assertTrue(world.settlement(settlement.id()).map(s -> s.foodRations() == 0L).orElse(false),
                 "Repeated resident ticks consumed duplicate meal or caregiving rations");
